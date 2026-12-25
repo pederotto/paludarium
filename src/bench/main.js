@@ -8,12 +8,13 @@
 // window.bench.setView(name) etc. drive it from tools/bench.mjs, which builds contact sheets.
 import * as THREE from 'three/webgpu';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { SPECIES, createSpeciesMesh, paletteFinish, turnRigFinish } from '../sim/animals.js';
+import { SPECIES, createSpeciesMesh, paletteFinish, turnRigFinish, swimFinish, swimWave } from '../sim/animals.js';
 import { PLANS, planOf } from '../util/bodyplan.js';
 import { pivotShift } from '../util/turn.js';
 import { U } from '../render/uniforms.js';
 import { loadManifest, loadCreatureGLB } from '../render/creatures/glb.js';
 import { guppyModel } from '../render/creatures/guppymodel.js';
+import { tagFins, meshLen } from '../render/creatures/fishfins.js';
 import { CreatureLOD } from '../render/creatures/instanced.js';
 import { SKIN } from '../render/creatures/skin.js';
 import { FINISH } from '../render/creatures/material.js';
@@ -22,6 +23,8 @@ import { packAnim } from '../render/creatures/instanced.js';
 import { frogSwimPose, salamanderSwimPose, hopLegs, swimPose, TAU, leapPose, HIND, FORE } from '../util/gait.js';
 import { hopPlan, hopFrame, svlOf } from '../util/hop.js';
 import { swimProfile } from '../util/bodyplan.js';
+import { fishStyle, fishGaitState, fishGaitStep, waveAmp, packFins } from '../util/fishgait.js';
+import { escapeStart, escapeStep, packBend } from '../util/fishstart.js';
 import { strikeGape } from '../util/lizardgait.js';
 import { FROG_LUNGE, lungePose } from '../util/frogstrike.js';
 
@@ -57,7 +60,8 @@ const fill = new THREE.DirectionalLight(0xffe2c0, 0.7); fill.position.set(-30, 2
 
 const wl = q.has('wl') ? +q.get('wl') : null;
 const wet = q.get('water') === '1';
-U.waterLevel.value = wl !== null ? wl : wet ? 1000 : -1000;
+// (a swimmer is under water by 6 cm: the empty bench's floor counts as a pond's surface at height 0, which drew a waterline along every fish's flank)
+U.waterLevel.value = wl !== null ? wl : wet ? 1000 : SPECIES[id].kind === 'swim' ? 6 : -1000;
 U.daylight.value = 1;
 
 const sp = SPECIES[id];
@@ -70,7 +74,7 @@ function makeLod() {
   const src = make();
   const group = sp.group === 'Fish' ? 'fish' : sp.group === 'Amphibians' ? 'amphibian' : sp.group === 'Reptiles' ? 'reptile' : 'invert';
   const a = sp.anim ?? {};
-  return new CreatureLOD(scene, src, { cap: 4, wave: a.wave ?? 1, legLift: a.lift ?? 0.25, legStride: a.stride ?? 0.35, finish: { ...FINISH[group], ...(src.finish ?? {}), ...(a.rig2 ? { rig2: a.rig2 } : {}), ...turnRigFinish(sp) }, near: 34 + sp.size * 10 });
+  return new CreatureLOD(scene, src, { cap: 4, wave: swimWave(sp, id), legLift: a.lift ?? 0.25, legStride: a.stride ?? 0.35, finish: { ...FINISH[group], ...(src.finish ?? {}), ...(a.rig2 ? { rig2: a.rig2 } : {}), ...turnRigFinish(sp), ...swimFinish(sp, id, src.len ?? sp.size, src.finish) }, near: 34 + sp.size * 10 });
 }
 let lod = makeLod();
 if (q.get('src') === 'glb') {
@@ -83,8 +87,9 @@ if (q.get('src') === 'glb') {
   if (gup) man[key] = { ...man.guppy, finish: { ...man.guppy.finish, ...gup.finish } };
   if (g) {
     lod.lo.mesh.removeFromParent();
+    if (sp.kind === 'swim' && !gup) { tagFins(g.lo); if (g.hi !== g.lo) tagFins(g.hi); }
     const group = sp.group === 'Fish' ? 'fish' : sp.group === 'Amphibians' ? 'amphibian' : sp.group === 'Reptiles' ? 'reptile' : 'invert';
-    lod = new CreatureLOD(scene, g.lo, { cap: 4, wave: sp.anim?.wave ?? 1, legLift: sp.anim?.lift ?? 0.25, legStride: sp.anim?.stride ?? 0.35, legAxis: sp.anim?.legAxis ?? 'z', limb: sp.anim?.limb ?? 1, finish: { ...FINISH[group], bump: 0, tone: 0.02, grain: 1, ...(man[key].finish ?? {}), ...pal, ...(sp.anim?.rig2 ? { rig2: sp.anim.rig2 } : {}), ...(q.has('body') ? {} : turnRigFinish(sp)) }, near: 1e6, hiGeometry: g.hi === g.lo ? null : g.hi, textures: g.textures });
+    lod = new CreatureLOD(scene, g.lo, { cap: 4, wave: swimWave(sp, id), legLift: sp.anim?.lift ?? 0.25, legStride: sp.anim?.stride ?? 0.35, legAxis: sp.anim?.legAxis ?? 'z', limb: sp.anim?.limb ?? 1, finish: { ...FINISH[group], bump: 0, tone: 0.02, grain: 1, ...(man[key].finish ?? {}), ...pal, ...(sp.anim?.rig2 ? { rig2: sp.anim.rig2 } : {}), ...(q.has('body') ? {} : turnRigFinish(sp)), ...swimFinish(sp, id, meshLen(g.lo), man[key].finish) }, near: 1e6, hiGeometry: g.hi === g.lo ? null : g.hi, textures: g.textures });
     hiReady = true;
   } else console.warn('no GLB for', key);
 }
@@ -126,13 +131,27 @@ const quat = new THREE.Quaternion(), euler = new THREE.Euler(0, 0, 0, 'YXZ');
 // The animal's state as the game would hand it to the rig: pose (hop, pose, calm …) plus body angles and height.
 const state = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, phase: 0, amp: 0, gait: 0, hop: 0, breath: 0, throat: 0, eye: 0, pose: 0, calm: 1, hy: 0, hp: 0, bend: 0, tail: 0, tf: 1, dull: 0, piece: 0, turn: 0, gape: 0, stroke: null };   // turn: the legs' turning mix (util/turn.js); hy hp bend tail: the rig2 channel; tf dull piece: iAnim3 (tail length, skin dullness, tail piece)
 // Named poses at phase t (0 … 1). `swim` is a frog kick (or a salamander's glide for kinds that undulate), `walk` a leg cycle.
+// A fish at a steady 1.5 body lengths a second (x.U), as the game draws it (util/fishgait.js): t is the phase of one tail beat.
+const fishSwim = (t, x = {}) => {
+  const g = fishGaitState(0), st = fishStyle(id), L = bb.max.z - bb.min.z;
+  for (let i = 0; i < 300; i++) fishGaitStep(g, st, { u: (x.U ?? 1.5) * L, L, dt: 1 / 60, steady: true });
+  return { phase: t * TAU, amp: waveAmp(g, L), gait: sp.group === 'Fish' ? packFins({ fins: g.fins, finPh: t * TAU }) : 0, bend: x.bend ?? 0, tail: x.tail ?? 0 };
+};
+// A fish's fast start as the game steps it (util/fishstart.js), turning 130 degrees: t 0 … 1 is stages 1 and 2 and as long again of the glide.
+const fishStart = (t, x = {}) => {
+  const L = bb.max.z - bb.min.z, e = escapeStart({ L, yaw: 0, to: x.to ?? 2.27, room: 60 }), T = (e.T1 + e.T2) * 2; let px = 0, pz = 0;
+  for (let i = 0; i < 200 * t; i++) { escapeStep(e, T / 200); px += Math.sin(e.yaw) * e.u * T / 200; pz += Math.cos(e.yaw) * e.u * T / 200; }
+  return { w: packBend(e.c), yaw: e.yaw, x: px, z: pz, gait: packFins({ fins: 0.15, finPh: 0 }) };
+};
 const POSES = {
+  cstart: fishStart,
   stand: () => ({ calm: 1 }),
   // (&body=swim: the swimming body through the game's stroke, util/gait.js swimPose; extra { alt, steer, fl } for pottering, a turn, floating)
   swim: (t, x = {}) => (q.get('body') === 'swim'
     ? (() => { const w = swimPose({ phase: t, alt: x.alt ?? 0, steer: x.steer ?? 0, fl: x.fl ?? 0 }, swimProfile(id), { level: 0, t: t * 2 }); return { hop: w.hop * 0.5, pose: 0, calm: 1, pitch: w.pitch, roll: w.roll, yaw: w.yaw, stroke: w.stroke, phase: 0, amp: 0, gait: 0 }; })()
     : sp.kind === 'frog' || sp.kind === 'toad'
     ? { ...frogSwimPose(t, { level: sp.anim?.level ?? 0.28 }), phase: 0, amp: 0, gait: 0 }
+    : sp.kind === 'swim' ? fishSwim(t, x)
     : { ...salamanderSwimPose(0.6), amp: (sp.anim?.amp ?? 0.6) * 1.0, phase: t * TAU, gait: 0 }),     // (as the game: amp x (0.6 + 0.6 x 0.6), the wave travelling back)
   walk: (t) => ({ calm: 0, gait: t * TAU, phase: t * TAU, amp: sp.kind === 'crab' ? -2 : (sp.anim?.amp ?? 0), hop: 0, pose: 0, hy: sp.anim?.rig2 ? 0.2 * Math.sin(t * TAU + 1) : 0 }),       // (hy: the head swings against the body wave, as Animals.draw does)
   hop: (t) => ({ calm: 1, hop: hopLegs(t), pose: 0, gait: 0, y: 4 * 1.2 * t * (1 - t), pitch: -0.35 * Math.cos(Math.PI * t) }),
@@ -184,7 +203,7 @@ function frame() {
   euler.set(state.pitch, state.yaw, state.roll);
   quat.setFromEuler(euler);
   const pos = new THREE.Vector3(state.x, state.y, state.z);
-  const packed = packAnim(state.hop, state.breath, state.throat, state.eye, state.pose, state.calm);
+  const packed = state.w || packAnim(state.hop, state.breath, state.throat, state.eye, state.pose, state.calm);
   if (animOn) lod.put(pos, quat, scale, t * 8, a.amp ?? 0, t * 6, 0, 0);
   else lod.put(pos, quat, scale, state.phase, lod._lo?.finish?.turnSweep?.inY ? state.turn : state.amp, state.gait, packed, 0, state.hy, state.hp, state.bend, state.tail, state.tf, state.dull, state.piece, 0, state.turn, state.stroke ?? (state.gape ? { gape: state.gape } : null));
   lod.end();
@@ -198,7 +217,7 @@ window.bench = {
   water: (on) => { U.waterLevel.value = on ? 1000 : -1000; },
   anim: (on) => { animOn = on; },
   state, setState: (o) => { Object.assign(state, o); animOn = false; },
-  pose: (name, t = 0, extra = {}) => { Object.assign(state, { hop: 0, breath: 0, throat: 0, eye: 0, pose: 0, calm: 1, amp: 0, gait: 0, phase: 0, pitch: 0, roll: 0, y: 0, x: 0, z: 0, yaw: 0, hy: 0, hp: 0, bend: 0, tail: 0, tf: 1, dull: 0, piece: 0, turn: 0, gape: 0, stroke: null }, POSES[name]?.(t, extra) ?? {}, extra); animOn = false; },
+  pose: (name, t = 0, extra = {}) => { Object.assign(state, { w: 0, hop: 0, breath: 0, throat: 0, eye: 0, pose: 0, calm: 1, amp: 0, gait: 0, phase: 0, pitch: 0, roll: 0, y: 0, x: 0, z: 0, yaw: 0, hy: 0, hp: 0, bend: 0, tail: 0, tf: 1, dull: 0, piece: 0, turn: 0, gape: 0, stroke: null }, POSES[name]?.(t, extra) ?? {}, extra); animOn = false; },
   ready: true,
 };
 setView(q.get('view') ?? 'three');

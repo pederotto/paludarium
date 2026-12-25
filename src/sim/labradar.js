@@ -47,7 +47,8 @@ export function check(s, a, c) {
 
   if (s.x != null && c.dt > 0) {
     const step = Math.hypot(x - s.x, y - s.y, z - s.z);
-    if (step >= T.teleportMin && step / c.dt > T.teleportSpeed) out.push({ kind: 'teleport', msg: `jumped ${step.toFixed(1)} cm in one step (${(step / c.dt).toFixed(0)} cm/s)`, sev: 'bad' });
+    if (step >= T.teleportMin && step / c.dt > (a.esc || s.esc ? 1.6 * (a.esc ?? s.esc).top : T.teleportSpeed))      // (a fish shooting off in fright is as fast as that: util/fishstart.js)
+      out.push({ kind: 'teleport', msg: `jumped ${step.toFixed(1)} cm in one step (${(step / c.dt).toFixed(0)} cm/s)`, sev: 'bad' });
     const dy = angDiff(a.yaw ?? 0, s.yaw);
     // (a fish turns with its velocity and a crab walks sideways and swaps its leading side: their heading flips are not a spin or a shiver)
     if (!c.swim && !c.sideways && !a.hop && !a.onWall && !a.wallMode) {

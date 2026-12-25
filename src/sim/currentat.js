@@ -47,13 +47,23 @@ export function flowSenses(top) {
   S.ok = (x, y, z) => {
     if (Math.abs(x) > TANK.w / 2 - 2 || Math.abs(z) > TANK.d / 2 - 2) return false;
     const f = S.W.terrain.heightAt(x, z), L = top(x, z);
+    if (S.low) y = Math.max(y, f + 1);                                   // (a bottom fish goes up and down with the ground; at its present height every spot uphill was 'in the ground')
     return L - f >= 1.5 && y > f + 0.4 && y < L - 0.4 && !S.occ?.solidAt(x, y, z) && (!S.a?.validGoal || S.a.validGoal(x, z, y));   // (the goal contract: Animals.isValidGoal)
   };
   S.edge = (x, y, z, m) => nearEdge(S.W, x, y, z, m);
-  S.s = { dt: 0, x: 0, y: 0, z: 0, w: null, want: { x: 0, z: 0 }, probe: S.probe, ok: S.ok, edge: S.edge };
-  S.sense = (a, w, want, dt) => {
+  // Can it swim straight there, at its height, past the roots and rocks? (S.ok looks at the spot alone: fish picked spots behind a root and pushed at it until the
+  // safety net moved them.) The cells it is in now do not count: the grid is thicker than the pieces, a fish beside a root is often in its cells.
+  S.clear = (x, y, z, cx, cz) => {
+    if (!S.occ) return true;
+    const dx = cx - x, dz = cz - z, D = Math.hypot(dx, dz);
+    let out = !S.occ.solidAt(x, y, z);
+    for (let d = 0.8; d < D; d += 0.8) { const px = x + dx * d / D, pz = z + dz * d / D, hit = S.occ.solidAt(px, S.low ? Math.max(y, S.W.terrain.heightAt(px, pz) + 1) : y, pz); if (!hit) out = true; else if (out) return false; }
+    return out;
+  };
+  S.s = { dt: 0, x: 0, y: 0, z: 0, w: null, want: { x: 0, z: 0 }, probe: S.probe, ok: S.ok, edge: S.edge, clear: S.clear };
+  S.sense = (a, w, want, dt, low = false) => {                            // low: a fish of the bottom
     const s = S.s;
-    S.a = a;
+    S.a = a; S.low = low;
     s.dt = dt; s.x = a.pos.x; s.y = a.pos.y; s.z = a.pos.z; s.w = w; s.want.x = want.x; s.want.z = want.z;
     return s;
   };

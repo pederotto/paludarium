@@ -9,7 +9,7 @@ import { strikeGape } from '../util/lizardgait.js';
 import { strikeTime, strikeMuscles, strikeCurves, FROG_LUNGE, lungePose, lungePoint, lungeRoot } from '../util/frogstrike.js';
 import { bodyFootprint } from '../util/body.js';
 import { surfaceFrame, pitchFrame, glassPush, feetPlane, steadyNormal, easeAngle } from '../util/contain.js';
-import { CreatureLOD, BODIES, FINISH, withRig, ContactShadows, CastShells, guppyModel, stanceFeet } from '../render/creatures.js';
+import { CreatureLOD, BODIES, FINISH, withRig, ContactShadows, CastShells, guppyModel, stanceFeet, finFlowFor, tagFins, meshLen } from '../render/creatures.js';
 import { loadManifest, loadCreatureGLB } from '../render/creatures/glb.js';
 import { packAnim } from '../render/creatures/instanced.js';
 import { frogSwimPose, salamanderSwimPose, kickPeriod, kickSpeed, kickHeave, frac, strideRate, hopLegs, callSac, toeTap, LIFT_MAX } from '../util/gait.js';
@@ -38,7 +38,9 @@ import { CRAB, PANTHER, crabMind, crabThink, crabHeading, crabGaitRate } from '.
 import { hideScore, landFits, landWhy } from './habitat.js';
 import { herpSpot, depthCap, depthOk, deepWithin } from './placement.js';
 import { HABITAT } from '../content/habitats.js';
-import { restStep, isNight, REST_LABEL, LARVA_REST } from './swimrest.js';
+import { restStep, isNight, REST_LABEL, LARVA_REST, FISH_RESTS } from './swimrest.js';
+import { dielActivity, asleepBy, callMood, fishPace } from '../util/diel.js';
+import { escapeStart, escapeStep, latency, packBend, RECOVER, WARY, FOLLOW } from '../util/fishstart.js';
 import { SKINK, skinkMind, skinkThink, skinkRefugeOk } from './skink.js';
 import { freeWalledIn } from './walledin.js';
 import { stuckIntent, asleep, HOLD_CAP, STILL_CM, STILL_PER_SIZE, STILL_S } from './stuckintent.js';
@@ -55,7 +57,9 @@ import { ITEMS, isItem, dietOf, eatsItem } from '../content/foods.js';
 import { filterDrift, filterAvoid } from './filterflow.js';
 import { fishMind, fishThink, fishOwn, fishCarry, fishAfter, REST_LABEL as FISH_REST } from './fishmind.js';
 import { flowSenses } from './currentat.js';
+import { fishStyle, fishGaitState, fishGaitStep, waveAmp, packFins, ENVELOPE } from '../util/fishgait.js';
 import { rand, simNow, simClock } from '../util/rng.js';
+import { keepGood } from '../util/netfile.js';
 import { makeField, buildField, descend, cellOf } from './flowfield.js';
 
 const C = (h) => new THREE.Color(h);
@@ -299,7 +303,7 @@ export const SPECIES = {
     note: 'Bottom cleaner. Eats leftovers on the sand.',
   },
   loach: {
-    name: 'Clown loach', scale: 1, group: 'Fish', kind: 'swim', band: 'bottom', school: true, size: 5.0, speed: 3.2,
+    name: 'Clown loach', scale: 1, group: 'Fish', kind: 'swim', band: 'bottom', school: true, size: 5.0, speed: 6, diel: 'dusk',
     temp: [24, 30], hungerHours: 150, lifeDays: 5000, eats: ['flake', 'detritus'], cap: 8, breed: 0,
     body: sdfBody('cory'), anim: { amp: 0.25, wave: 1.4 },
     note: 'A lively bottom fish that loves company. Needs warm, clean water and hiding places.',
@@ -373,7 +377,7 @@ export const SPECIES = {
   // The European common frog (Rana temporaria, owner, 7 Oct 2026; on sale from 8 Oct). ONE body for every pose (commonfrog.swim: the owner's
   // drop, corrected to the proportion table; skeleton in tools/rig/commonfrog-swim-joints.json). SVL 7 cm. A ground frog of damp places that swims well and spawns in water.
   commonfrog: {
-    name: 'Common frog', scale: 1, group: 'Amphibians', kind: 'frog', size: 2.2, speed: 1.3, wip: true,
+    name: 'Common frog', scale: 1, group: 'Amphibians', kind: 'frog', size: 2.2, speed: 1.3, wip: true, diel: 'night',
     // oneBody: drawn from its one skinned body in every state (on land the stroke's sit pose; the strike on its own jaw, hyoid and tongue bones);
     // noWalk: it travels by hops (a sitting pose that slid would break the movement rule; walking on this body is not built yet)
     oneBody: true, noWalk: true,
@@ -536,7 +540,7 @@ export const SPECIES = {
     note: 'A small black toad with canary-yellow spots and fiery red soles, out by day. It walks more than it hops and swims badly: water no deeper than 2-3 cm, with gentle gravel slopes, or it drowns. Keep 4 to 6; feeds on springtails and fruit flies.',
   },
   reedfrog: {
-    name: 'Starry night reed frog', scale: 1, group: 'Amphibians', kind: 'frog', perch: true, perchSwim: true, size: 1.2, speed: 1,
+    name: 'Starry night reed frog', scale: 1, group: 'Amphibians', kind: 'frog', perch: true, perchSwim: true, size: 1.2, speed: 1, diel: 'dusk',
     minL: 60, minH: 45, temp: [24, 29], humidity: 70, hungerHours: 150, lifeDays: 2500, eats: ['fly', 'flylarva', 'springtail', 'cricket'], cap: 8, breed: 0.03, adultDays: 30,
     eggs: { n: 8, days: 5, into: 'tadpole', where: 'water' },
     ph: [6.5, 7.5], land: 0.3, landTol: 0.1, flock: [3, 8],
@@ -544,7 +548,7 @@ export const SPECIES = {
     note: 'A jet-black reed frog from Madagascar dotted with yellow-white stars and with orange legs. Sits by day high on broad leaves, bamboo and wood above the water, hunts flies at dusk. Wants a tall tank, 70% water, warm air (24-29 °C). Keep 3 to 5.',
   },
   redeye: {
-    name: 'Red-eyed tree frog', scale: 1, group: 'Amphibians', kind: 'frog', perch: true, crawlSet: 'redeye', size: 1.8, speed: 1.1,
+    name: 'Red-eyed tree frog', scale: 1, group: 'Amphibians', kind: 'frog', perch: true, crawlSet: 'redeye', size: 1.8, speed: 1.1, diel: 'night',
     minL: 60, minH: 60, temp: [22, 28], humidity: 75, hungerHours: 170, lifeDays: 3600, eats: ['fly', 'cricket', 'waxworm', 'dubia'], cap: 6, breed: 0.02, adultDays: 45,
     eggs: { n: 30, days: 7, into: 'tadpole', where: 'water' },
     ph: [6.5, 7.5], land: 0.4, landTol: 0.1, flock: [2, 5],
@@ -595,7 +599,7 @@ export const SPECIES = {
     note: 'A 4 cm minnow from the cool hill streams of Guangdong: gold flanks, a dark stripe with a blue-green shimmer and a red tail base. Hardy, happy at room temperature and in a gentle current. Keep six or more.',
   },
   zacco: {
-    name: 'Pale chub', scale: 1, group: 'Fish', kind: 'swim', band: 'mid', school: true, size: 11, speed: 6.5,
+    name: 'Pale chub', scale: 1, group: 'Fish', kind: 'swim', band: 'mid', school: true, size: 11, speed: 18,
     minL: 120, temp: [14, 26], hungerHours: 140, lifeDays: 2200, eats: ['flake', 'bloodworm'], cap: 20, breed: 0,
     ph: [6.5, 7.8], gh: [4, 15], flow: 1, flowMin: 0.3, flock: [5, 20],
     body: sdfBody('zacco'), anim: { amp: 0.3, wave: 1.5 },
@@ -609,14 +613,14 @@ export const SPECIES = {
     note: 'A flat little loach of fast mountain streams in southern China and Taiwan. Huge paired fins and a flat belly let it grip rock in the current while it scrapes off biofilm. It needs cool, clean, oxygen-rich, moving water and dies in still, warm water.',
   },
   bullhead: {
-    name: 'European bullhead', scale: 1, group: 'Fish', kind: 'swim', band: 'bottom', school: false, size: 9, speed: 2.2,
+    name: 'European bullhead', scale: 1, group: 'Fish', kind: 'swim', band: 'bottom', school: false, size: 9, speed: 5, diel: 'night',
     minL: 80, temp: [6, 17], hungerHours: 160, lifeDays: 2000, eats: ['bloodworm', 'shrimp'], cap: 4, breed: 0,
     ph: [7, 8.3], gh: [8, 20], flow: 0.7, flowMin: 0.2, territorial: true, flock: [1, 3],
     body: sdfBody('bullhead'), anim: { amp: 0.18, wave: 1.1 },
     note: 'A 10 cm bottom fish of clear, cool European brooks, with a broad flat head and big fan fins. It hides under a stone by day, hunts insect larvae, small crustaceans and shrimp at dusk, and a male guards his cave from other males. It cannot stand warm water.',
   },
   bedotia: {
-    name: 'Madagascar rainbowfish', scale: 1, group: 'Fish', kind: 'swim', band: 'mid', school: true, size: 8, speed: 5,
+    name: 'Madagascar rainbowfish', scale: 1, group: 'Fish', kind: 'swim', band: 'mid', school: true, size: 8, speed: 13,
     minL: 100, temp: [20, 28], hungerHours: 140, lifeDays: 1800, eats: ['flake', 'bloodworm'], cap: 20, breed: 0,
     ph: [6.5, 8], gh: [5, 15], flow: 0.7, flock: [6, 20],
     body: sdfBody('bedotia'), anim: { amp: 0.26, wave: 1.5 },
@@ -720,8 +724,8 @@ export function createSpeciesMesh(scene, id, { cap = null, morph = null } = {}) 
   const group = sp.group === 'Fish' ? 'fish' : sp.group === 'Amphibians' ? 'amphibian' : sp.group === 'Reptiles' ? 'reptile' : 'invert';
   return new CreatureLOD(scene, src, {
     cap: cap ?? sp.cap + 20,
-    wave: a.wave ?? 1, legLift: a.lift ?? 0.25, legStride: a.stride ?? 0.35, legAxis: a.legAxis ?? 'z', limb: a.limb ?? 1,
-    finish: { ...FINISH[group], ...(src.finish ?? {}), ...(a.waveHead != null ? { waveHead: a.waveHead } : {}), ...(a.rig2 ? { rig2: a.rig2 } : {}), ...turnRigFinish(sp) },
+    wave: swimWave(sp, id), legLift: a.lift ?? 0.25, legStride: a.stride ?? 0.35, legAxis: a.legAxis ?? 'z', limb: a.limb ?? 1,
+    finish: { ...FINISH[group], ...(src.finish ?? {}), ...(a.waveHead != null ? { waveHead: a.waveHead } : {}), ...(a.rig2 ? { rig2: a.rig2 } : {}), ...turnRigFinish(sp), ...swimFinish(sp, id, src.len ?? sp.size, src.finish) },
     near: 34 + sp.size * 10,
   });
 }
@@ -736,6 +740,15 @@ export function turnRigFinish(sp) {
   if (plan === 'fish' && !a.rig2) return { rig2: { neck: 0, s0: 0, s1: 0.02, neckY: 0 } };
   return {};
 }
+
+// What a swimmer's mesh is built with on top of its body's own finish (`len`: the mesh's length, cm): the measured body wave
+// (util/fishgait.js) and fins that live (fishfins.js). And no varnish: skin under water has nearly the water's own refractive index, so the
+// glossy clear coat that is right on a wet frog in the air made every fish look like painted plastic; what a fish shows is its silver.
+export function swimFinish(sp, id, len, finish = {}) {
+  if (sp.kind !== 'swim') return {};
+  return { undulate: ENVELOPE, coat: Math.min(finish.coat ?? 0, 0.06), coatRough: Math.max(finish.coatRough ?? 0, 0.35), rough: Math.max(finish.rough ?? 0, 0.34), ...(finish.finFlow ? { finFlow: { ...finish.finFlow, rows: true } } : sp.group === 'Fish' ? { finFlow: finFlowFor(len) } : {}) };
+}
+export const swimWave = (sp, id) => (sp.kind === 'swim' ? 2 / fishStyle(id).wave : sp.anim?.wave ?? 1);
 
 const READY = new Map();         // id → (scene, cap) => mesh: models already loaded, so a later tank uses them at once
 const GLB_CACHE = new Map();     // id → Promise<{lo, hi, textures} | null>, shared by every tank
@@ -759,18 +772,18 @@ export async function modelBuilder(id, meta = null) {
     g = gm; extra = gm.finish;
   } else {
     const ck = meta.file ?? id;                        // (by file: a morph that is the species' default look shares its files)
-    if (!GLB_CACHE.has(ck)) GLB_CACHE.set(ck, loadCreatureGLB(id, { legs: WALKERS.includes(sp.kind), ...meta }));
-    g = await GLB_CACHE.get(ck);
+    g = await keepGood(GLB_CACHE, ck, () => loadCreatureGLB(id, { legs: WALKERS.includes(sp.kind), ...meta }));
   }
   if (!g) return null;
+  if (sp.kind === 'swim' && !meta.guppy) { tagFins(g.lo); if (g.hi !== g.lo) tagFins(g.hi); }
   const a = sp.anim ?? {};
   const group = sp.group === 'Fish' ? 'fish' : sp.group === 'Amphibians' ? 'amphibian' : sp.group === 'Reptiles' ? 'reptile' : 'invert';
   // A palette model (one file for every colour line: the dwarf shrimp) is coloured here for the line in its key ('shrimp:blue'), or
   // the line the manifest fixes for a species (blue dream), or the species' default.
   const palette = meta.palette ? paletteFinish(id.includes(':') ? id.split(':')[1] : meta.paletteMorph ?? 'red', meta) : null;
   return (scene, cap = sp.cap + 20) => new CreatureLOD(scene, g.lo, {
-    cap, wave: a.wave ?? 1, legLift: a.lift ?? 0.25, legStride: a.stride ?? 0.35, legAxis: a.legAxis ?? 'z', limb: a.limb ?? 1,
-    finish: { ...FINISH[group], bump: 0, tone: 0.02, grain: 1, ...(meta.finish ?? {}), ...extra, ...(palette ? { palette } : {}), ...(a.waveHead != null ? { waveHead: a.waveHead } : {}), ...(a.rig2 ? { rig2: a.rig2 } : {}), ...turnRigFinish(sp) }, near: 34 + sp.size * 10, hiGeometry: g.hi === g.lo ? null : g.hi, textures: g.textures,
+    cap, wave: swimWave(sp, id.split(':')[0]), legLift: a.lift ?? 0.25, legStride: a.stride ?? 0.35, legAxis: a.legAxis ?? 'z', limb: a.limb ?? 1,
+    finish: { ...FINISH[group], bump: 0, tone: 0.02, grain: 1, ...(meta.finish ?? {}), ...extra, ...(palette ? { palette } : {}), ...(a.waveHead != null ? { waveHead: a.waveHead } : {}), ...(a.rig2 ? { rig2: a.rig2 } : {}), ...turnRigFinish(sp), ...swimFinish(sp, id, meshLen(g.lo), { ...(meta.finish ?? {}), ...extra }) }, near: 34 + sp.size * 10, hiGeometry: g.hi === g.lo ? null : g.hi, textures: g.textures,
   });
 }
 
@@ -779,8 +792,7 @@ export async function modelBuilder(id, meta = null) {
 export async function poseModelBuilder(id, pose = 'swim') {
   const key = `${id}.${pose}`, meta = (await loadManifest())[key], sp = SPECIES[id.split(':')[0]];
   if (!sp || !meta || meta.disabled) return null;
-  if (!GLB_CACHE.has(key)) GLB_CACHE.set(key, loadCreatureGLB(key, { legs: false, ...meta }));
-  const g = await GLB_CACHE.get(key);
+  const g = await keepGood(GLB_CACHE, key, () => loadCreatureGLB(key, { legs: false, ...meta }));
   if (!g) return null;
   const group = sp.group === 'Fish' ? 'fish' : sp.group === 'Amphibians' ? 'amphibian' : sp.group === 'Reptiles' ? 'reptile' : 'invert';
   return (scene, cap = 2) => new CreatureLOD(scene, g.lo, {
@@ -905,8 +917,7 @@ export class Animals {
     const [id, pose] = key.split('.');
     const sp = SPECIES[id.split(':')[0]];
     if (!sp || meta.disabled) return;
-    if (!GLB_CACHE.has(key)) GLB_CACHE.set(key, loadCreatureGLB(key, { legs: false, ...meta }));
-    const g = await GLB_CACHE.get(key);
+    const g = await keepGood(GLB_CACHE, key, () => loadCreatureGLB(key, { legs: false, ...meta }));
     if (!g) return;
     const group = sp.group === 'Fish' ? 'fish' : sp.group === 'Amphibians' ? 'amphibian' : sp.group === 'Reptiles' ? 'reptile' : 'invert';
     (this.poseModels[id] ??= {})[pose] = () => new CreatureLOD(this.scene, g.lo, {
@@ -1924,13 +1935,17 @@ export class Animals {
       return;
     }
     a.stranded = false;
+    if (sp.group === 'Fish' && !ctl && this.fishEscape(a, sp, dt)) return;
     // A tadpole rests on the floor between swim bouts, wakes and flees from a threat, and still feeds (sim/swimrest.js).
-    const env = this.world.env, RP = sp === SPECIES.larva ? LARVA_REST : undefined;   // N19: the larva ambushes from the floor
-    const R = sp.young && !ctl ? restStep(a, dt, { profile: RP, night: isNight(env.minute, env.lightsOn, env.lightsOff), hungry: a.hunger > 0.25 && this.food.length > 0, foodNear: !!RP && this.food.some((f) => !f.eaten && eatsItem(sp, f) && f.pos.distanceTo(a.pos) < 3), danger: () => this.danger(a, sp, true), bh: a.bh }) : null;
-    if (R) a.doing = R.resting ? REST_LABEL : null;
+    const env = this.world.env, RP = sp === SPECIES.larva ? LARVA_REST : FISH_RESTS[a.sp];   // N19: the larva ambushes from the floor; the bullhead too, the hillstream loach and the otocinclus cling and graze
+    const Lb = this.fishLen(a, sp), wary = (a.wary ?? -1) > this.t, dim = env.bright();
+    const R = (sp.young || RP) && !ctl ? restStep(a, dt, { profile: RP, night: isNight(env.minute, env.lightsOn, env.lightsOff), hungry: a.hunger > 0.25 && this.food.length > 0, foodNear: !!RP && this.food.some((f) => !f.eaten && eatsItem(sp, f) && f.pos.distanceTo(a.pos) < Math.max(3, 0.8 * Lb)), danger: () => this.danger(a, sp, true), bh: a.bh, bhMax: sp.young ? 0.5 : 2.5 }) : null;
+    if (R) a.doing = R.resting ? RP?.label ?? REST_LABEL : null;
     const desired = V(0, 0, 0);
     a.wander += (rand() - 0.5) * dt * 2.5;
-    desired.set(Math.sin(a.wander), 0, Math.cos(a.wander)).multiplyScalar(sp.speed * 0.6);
+    // (a day fish hangs nearly still in the dark and a night fish by day, util/diel.js; one that has just been frightened keeps moving)
+    const easy = sp.speed * 0.6 * (sp.young || ctl ? 1 : wary ? 1.35 : fishPace(sp.diel, dim));
+    desired.set(Math.sin(a.wander), 0, Math.cos(a.wander)).multiplyScalar(easy);
     // Wanting room (personal space, spaceTick): the way out of the crowd joins the way it wants to go, which its mind weighs below.
     const out = a.spaceOut && !ctl && !a.nib && !a.dart ? Math.min(1, a.spaceNeed) : 0, sl = out ? Math.hypot(a.spaceX, a.spaceZ) : 0;   // (not at food: eating wins)
     if (sl > 1e-4) {
@@ -1941,23 +1956,26 @@ export class Animals {
       }
     }
     // The water carries it; where it swims, and so points, is its mind's choice by energy (sim/fishmind.js, sim/currentat.js).
-    const FS = this._fs ??= flowSenses((x, z) => this.waterTop(x, z));
-    FS.W = W; FS.occ = this.avoid && this.occ.count ? this.occ : null;
+    const FS = this._fs ??= flowSenses((x, z) => this.waterTop(x, z)), low = sp.band === 'bottom' && !sp.young && !ctl;
+    FS.W = W; FS.occ = this.avoid && this.occ.count ? this.occ : null; FS.low = low;
     const wv = ctl ? null : FS.probe(a.pos.x, a.pos.y, a.pos.z, a._w ??= { x: 0, y: 0, z: 0 });
-    const I = ctl || R?.resting ? null : fishThink(a.fm ??= this.adopt(a, fishMind(sp, a.phase)), FS.sense(a, wv, desired, dt));
-    if (I) { desired.set(I.dir?.x ?? 0, 0, I.dir?.z ?? 0).multiplyScalar(sp.speed * 0.6); if (I.label || a.doing === FISH_REST) a.doing = I.label; }
+    const I = ctl || R?.resting ? null : fishThink(a.fm ??= this.adopt(a, fishMind(sp, a.phase)), FS.sense(a, wv, desired, dt, low));
+    if (I?.turned != null) a.wander = I.turned;                          // (the glass is that way: it turns along it)
+    if (I) { desired.set(I.dir?.x ?? 0, 0, I.dir?.z ?? 0).multiplyScalar(easy); if (I.label || a.doing === FISH_REST) a.doing = I.label; }
     let softX = 0, softY = 0, softZ = 0;
     if (sp.school) {
       const c = V(0, 0, 0), al = V(0, 0, 0), sep = V(0, 0, 0);
       // Neighbours are kept apart by BODY, not by centre distance (sim/schoolsep.js, R7): the gap is the closest distance between the two body axes
       // (tail to snout along the heading); the push grows with the depth of the overlap and beats the cohesion at depth, and a DEEP overlap is also eased
       // apart in position, at most SOFT_CAP cm a call.
+      // (how far it minds its schoolmates: 2.5 body lengths, 9 cm at least. It was 9 cm for all, less than a pale chub is long: big fish did not school)
+      const see = Math.max(9, 2.5 * Lb), pull = 0.35 * (9 / see) * Math.max(1, sp.speed / 5);
       const bA = this.bodyBox(a, sp), aZ0 = bA.z0, aZ1 = bA.z1, aR = bA.X, ay = a.yaw ?? 0;
       let n = 0;
       for (const b of arr) {
         if (b === a) continue;
         const d = b.pos.distanceTo(a.pos);
-        if (d > 9) continue;
+        if (d > see) continue;
         n++;
         c.add(b.pos); al.add(b.vel);
         const bB = this.bodyBox(b, sp), lim = SCHOOL_MARGIN * Math.min(aR, bB.X);
@@ -1971,10 +1989,17 @@ export class Animals {
         }
       }
       if (n) {
-        const hold = 1 - 0.85 * out;                                   // (a schooler wanting room lets the school go for a while)
-        c.divideScalar(n).sub(a.pos).multiplyScalar(0.35 * hold);
-        al.divideScalar(n).multiplyScalar(0.6 * hold);
-        desired.add(c).add(al).addScaledVector(sep, sp.speed);
+        const hold = (1 - 0.85 * out) * (wary ? 1.6 : 1);                                   // (a schooler wanting room lets the school go for a while)
+        c.divideScalar(n).sub(a.pos).multiplyScalar(pull * hold);
+        // It takes up its neighbours' way and speed in place of part of its own, not on top of it: added up (0.6 of theirs on all of its own), every fish of a school
+        // swam at its top speed all day (a neon 1.5 body lengths a second; a real school does about 1: Nadler et al. 2018).
+        const w = Math.min(0.7, 0.45 * hold);
+        // (the way is the two blended; the speed is the two speeds blended, not the length of the blend: two fish that want opposite ways would stand still)
+        al.divideScalar(n);
+        const v = (1 - w) * Math.hypot(desired.x, desired.z) + w * Math.min(easy, Math.hypot(al.x, al.z));
+        desired.multiplyScalar(1 - w).addScaledVector(al, w);
+        const l = Math.hypot(desired.x, desired.z); if (l > 1e-3) { desired.x *= v / l; desired.z *= v / l; }
+        desired.add(c).addScaledVector(sep, sp.speed);
       }
     }
     // Food: a dart to the nearest flake, then a short nibble before it is gone.
@@ -2002,20 +2027,33 @@ export class Animals {
     const ot = a.order?.target;
     if (ot && !a.st && !ctl && this.validPrey(ot, a)) desired.copy(ot.pos).sub(a.pos).normalize().multiplyScalar(sp.speed * 1.6);
     // Depth preference.
-    const band = sp.band === 'top' ? L - 2.5 : sp.band === 'bottom' ? floor + 1.0 : lerp(floor, L, 0.5);
+    const band = sp.band === 'top' ? L - 2.5 : sp.band === 'bottom' ? floor + 1.0 : lerp(floor, L, dim > 0.25 || sp.young || sp.diel ? 0.5 : 0.35);      // (asleep in the dark a day fish hangs lower: est)
     if (ctl) { a.nib = null; a.dart = false; desired.set(ctl.x - a.pos.x, ctl.y - a.pos.y, ctl.z - a.pos.z); const dl = desired.length(); desired.multiplyScalar(dl > 1e-4 ? ctl.speed * Math.min(1, dl / 1.5) / dl : 0); }
-    else desired.y += (band - a.pos.y) * 0.8;
+    else {
+      // Boxed in among roots or stones at its height, it goes over them (or under, when there is no water above), and comes down again once it is out.
+      if (I?.boxed) a.over = Math.min(12, (a.over ?? 0) + 5 * dt); else if (a.over) a.over = Math.max(0, a.over - 1.5 * dt);
+      const up = a.over && this.occ.count && this.occ.solidAt(a.pos.x, a.pos.y + 1.5, a.pos.z) ? -1 : 1;
+      desired.y += (clamp(band + up * (a.over ?? 0), floor + 1, Math.max(floor + 1, L - 1)) - a.pos.y) * 0.8;
+    }
     // Look ahead for walls, banks and the surface.
     const sp2 = a.vel.lengthSq() > 0.01 ? a.vel.clone().normalize() : V(Math.sin(a.yaw), 0, Math.cos(a.yaw));
-    const ahead = a.pos.clone().addScaledVector(sp2, 4);
+    const far = ctl || sp.young ? 4 : Math.max(4, 0.45 * a.vel.length() + 0.5 * Lb);      // (as far as it goes in half a second, from its snout: 4 cm was inside the head of a chub)
+    const ahead = a.pos.clone().addScaledVector(sp2, far);
     const hx = TANK.w / 2 - 1.5, hz = TANK.d / 2 - 1.5;
     const Lh = this.waterTop(ahead.x, ahead.z);
-    const blocked = Math.abs(ahead.x) > hx || Math.abs(ahead.z) > hz || T.heightAt(ahead.x, ahead.z) > Math.min(Lh - 1, a.pos.y - 0.3) || !(Lh > -Infinity);
+    const blocked = Math.abs(ahead.x) > hx || Math.abs(ahead.z) > hz || T.heightAt(ahead.x, ahead.z) > Math.min(Lh - 1, a.pos.y - 0.3 + (low ? 0.8 * far : 0)) || !(Lh > -Infinity);      // (a bottom fish swims up a slope of up to 40 degrees)
     // Roots and wood: steer round them.
     const occ = this.avoid && this.occ.count ? this.occ : null;
-    if (occ && (occ.solidAt(ahead.x, ahead.y, ahead.z) || occ.solidAt(a.pos.x + sp2.x * 2, a.pos.y + sp2.y * 2, a.pos.z + sp2.z * 2))) {
+    // In a piece's cells (they are thicker than the piece: set down there, or carried in): it swims out the nearest way, up or down too. Every move used to be undone there
+    // until the safety net set it down somewhere else.
+    const old = ctl || sp.young, caught = !old && occ?.solidAt(a.pos.x, a.pos.y, a.pos.z) ? this.swimOut(a, dt) : null;
+    // (how far it looks for roots: what it needs to turn away in. A fixed 4 cm always met something among roots, and a small fish turned and turned there)
+    const see = old ? far : Math.max(1.6, 0.5 * a.vel.length() + 0.35 * Lb);
+    if (!caught) a.outTo = null;
+    if (caught) { desired.set(caught[0] - a.pos.x, caught[1] - a.pos.y, caught[2] - a.pos.z); desired.setLength(Math.max(1.5, 0.7 * sp.speed)); a.wander = Math.atan2(desired.x, desired.z); }
+    else if (occ && (occ.solidAt(a.pos.x + sp2.x * see, a.pos.y + sp2.y * see, a.pos.z + sp2.z * see) || occ.solidAt(a.pos.x + sp2.x * see / 2, a.pos.y + sp2.y * see / 2, a.pos.z + sp2.z * see / 2))) {
       const okWater = (x, y, z) => this.waterTop(x, z) - T.heightAt(x, z) >= 1.5 && Math.abs(x) < hx && Math.abs(z) < hz;
-      const h = this.freeHeading(a.pos.x, a.pos.y, a.pos.z, Math.atan2(sp2.x, sp2.z), 4.5, okWater);
+      const h = this.freeHeading(a.pos.x, a.pos.y, a.pos.z, Math.atan2(sp2.x, sp2.z), old ? Math.max(4.5, far) : Math.max(2.4, 1.2 * see), okWater);
       if (h !== null) {
         desired.set(Math.sin(h), 0, Math.cos(h)).multiplyScalar(sp.speed * 1.4);
         a.wander = h;
@@ -2041,8 +2079,17 @@ export class Animals {
     if (I) maxS = Math.min(a.dart || I.escape ? I.burst : I.cap, maxS + Math.hypot(wv.x, wv.z));
     if (a.vel.length() > maxS) a.vel.setLength(maxS);
     const prev = a.pos.clone();
-    a.pos.addScaledVector(a.vel, dt);
-    if (wv) { const c = fishCarry(wv, !!R?.resting); a.pos.x += c.x * dt; a.pos.y += c.y * dt; a.pos.z += c.z * dt; }
+    // The tail beats for this speed through the water (util/fishgait.js); a small tetra surges and glides about it (a.vel stays the mean).
+    let way = 1;
+    if (sp.kind === 'swim') {
+      const st = fishStyle(a.sp), u = a.vel.length();
+      way = fishGaitStep(a.fg ??= fishGaitState(a.phase), st, {
+        u, L: Lb, dt, steady: !!(a.dart || blocked || ctl || I?.escape || I?.hold || (wv && Math.hypot(wv.x, wv.z) > 0.5 * u)),
+        still: !!R?.resting || (st.sit && u < st.kickMin * Lb && a.pos.y - floor < 1.3),
+      });
+    }
+    a.pos.addScaledVector(a.vel, dt * way);
+    if (wv) { const c = fishCarry(wv, !!R?.resting, RP?.grip); a.pos.x += c.x * dt; a.pos.y += c.y * dt; a.pos.z += c.z * dt; }
     if (softX || softY || softZ) {                                     // a deep overlap is eased apart (bounded, never into a solid)
       capLen(_sf, softX, softY, softZ);
       if (!(this.avoid && this.occ.count && this.occ.solidAt(a.pos.x + _sf.x, a.pos.y + _sf.y, a.pos.z + _sf.z))) { a.pos.x += _sf.x; a.pos.y += _sf.y; a.pos.z += _sf.z; }
@@ -2052,23 +2099,123 @@ export class Animals {
     let f2 = T.heightAt(a.pos.x, a.pos.z), L2 = this.waterTop(a.pos.x, a.pos.z);
     if (!(L2 - f2 >= 1.3)) { a.pos.copy(prev); f2 = T.heightAt(a.pos.x, a.pos.z); L2 = L; }
     a.pos.y = clamp(a.pos.y, f2 + (R?.resting ? R.y : FISH_FLOOR), Math.max(f2 + 0.6, L2 - 0.5));
-    if (occ && occ.solidAt(a.pos.x, a.pos.y, a.pos.z)) {
+    if (occ && !caught && occ.solidAt(a.pos.x, a.pos.y, a.pos.z)) {
       // Inside a piece: slide along it on whichever single axis is free, else stay where we were.
-      const t = [[a.pos.x, prev.y, prev.z], [prev.x, a.pos.y, prev.z], [prev.x, prev.y, a.pos.z]];
-      const hit = t.find(([x, y, z]) => {
-        const f = T.heightAt(x, z), Lt = this.waterTop(x, z);
-        return !occ.solidAt(x, y, z) && Lt - f >= 1.3 && y >= f + 0.45 && y <= Lt - 0.4;
-      });
-      if (hit) a.pos.set(hit[0], hit[1], hit[2]); else a.pos.copy(prev);
-      a.vel.multiplyScalar(0.3);
-      a.wander += (rand() < 0.5 ? -1 : 1) * (0.8 + rand());
+      const free = (x, y, z) => { const f = T.heightAt(x, z), Lt = this.waterTop(x, z); return !occ.solidAt(x, y, z) && Lt - f >= 1.3 && y >= f + 0.45 && y <= Lt - 0.4; };
+      // Only its height is in the way (it sinks or rises onto a root): it glides on over it. (The sideways way was undone as well, its speed cut to a third and its
+      // course thrown about, in every step: a tetra whose depth lay just under the top of a root was pinned there until the safety net moved it.)
+      if (free(a.pos.x, prev.y, a.pos.z)) { a.pos.y = prev.y; a.vel.y = 0; }
+      else {
+        const t = [[a.pos.x, prev.y, prev.z], [prev.x, prev.y, a.pos.z], [prev.x, a.pos.y, prev.z]];
+        const hit = t.find(([x, y, z]) => free(x, y, z));
+        if (hit) a.pos.set(hit[0], hit[1], hit[2]); else a.pos.copy(prev);
+        a.vel.multiplyScalar(0.3);
+        a.wander += (rand() < 0.5 ? -1 : 1) * (0.8 + rand());
+      }
     }
     const hs = Math.hypot(a.vel.x, a.vel.z);
     if (hs > 0.05) this.turnTo(a, sp, Math.atan2(a.vel.x, a.vel.z), dt, 12, false);
-    a.pitch = lerp(a.pitch, a.nib ? 0.5 : -Math.atan2(a.vel.y, Math.max(0.3, hs)) * 0.6, Math.min(1, dt * 4));
+    // (a fish lying on the floor lies along it: nose and tail at the ground's height)
+    let nose = a.nib ? 0.5 : -Math.atan2(a.vel.y, Math.max(0.3, hs)) * 0.6;
+    if (R?.resting && !sp.young) { const d = 0.35 * Lb, sx = Math.sin(a.yaw) * d, cz = Math.cos(a.yaw) * d; nose = clamp(Math.atan2(T.heightAt(a.pos.x - sx, a.pos.z - cz) - T.heightAt(a.pos.x + sx, a.pos.z + cz), 2 * d), -0.7, 0.7); }
+    a.pitch = lerp(a.pitch, nose, Math.min(1, dt * 4));
     a.swimSpeed = a.vel.length();
     if (a.fm && wv) fishAfter(a.fm, a, wv, dt, FS.edge, this.t);
   }
+
+  // The nearest free water for a swimmer that is in a piece's cells ([x, y, z]; looked up twice a second), or null.
+  swimOut(a, dt) {
+    a.outT = (a.outT ?? 0) - dt;
+    if (!a.outTo || a.outT <= 0) {
+      a.outT = 0.5;
+      const T = this.world.terrain, hx = TANK.w / 2 - 1.5, hz = TANK.d / 2 - 1.5;
+      a.outTo = this.occ.nearestFree(a.pos.x, a.pos.y, a.pos.z, (x, y, z) => Math.abs(x) < hx && Math.abs(z) < hz && y > T.heightAt(x, z) + 0.6 && y < this.waterTop(x, z) - 0.6, 5);
+    }
+    return a.outTo;
+  }
+
+  // A fish's fright and its escape (util/fishstart.js; 25 Dec 2026: no fish ever fled). What frightens it: the lens swooping at it (camThreat), an animal that
+  // eats it coming at it fast (one creeping up is not noticed: that is how it hunts), a splash (scareFish), and a schoolmate's start. It reacts after a real
+  // fish's delay, bends into a C away from the danger, and shoots off to where there is water. True while it is escaping (swim() does nothing else then).
+  fishEscape(a, sp, dt) {
+    const dtS = dt / this.tf;                                            // (real time, as a strike or a hop)
+    if (!a.esc) {
+      if (a.escIn != null) { a.escIn -= dtS; if (a.escIn > 0) return false; a.escIn = null; if (!this.fishBolt(a, sp)) return false; }
+      else {
+        a.escT = (a.escT ?? rand() * 0.15) - dtS;
+        if (a.escT > 0) return false;
+        a.escT = 0.12 + rand() * 0.06;
+        const d = this.fishDanger(a, sp);
+        if (d) this.frighten(a, d, 0);
+        return false;
+      }
+    }
+    const e = a.esc, W = this.world, FS = this._fs, st = fishStyle(a.sp), g = a.fg ??= fishGaitState(a.phase);
+    escapeStep(e, dtS);
+    const step = e.u * dtS, nx = a.pos.x + Math.sin(e.yaw) * step, nz = a.pos.z + Math.cos(e.yaw) * step;
+    FS.W = W; FS.occ = this.avoid && this.occ.count ? this.occ : null; FS.a = a; FS.low = sp.band === 'bottom';
+    if (FS.ok(nx, a.pos.y, nz)) { a.pos.x = nx; a.pos.z = nz; } else { e.u *= 0.4; if (e.t > e.T1 + e.T2) e.done = true; }      // (something in the way: it stops short)
+    const wv = FS.probe(a.pos.x, a.pos.y, a.pos.z, a._w ??= { x: 0, y: 0, z: 0 }), cx = a.pos.x + wv.x * dt, cz = a.pos.z + wv.z * dt;
+    if (FS.ok(cx, a.pos.y, cz)) { a.pos.x = cx; a.pos.z = cz; }
+    const f = W.terrain.heightAt(a.pos.x, a.pos.z);
+    a.pos.y = clamp(a.pos.y, f + FISH_FLOOR, Math.max(f + 0.6, this.waterTop(a.pos.x, a.pos.z) - 0.5));
+    a.yaw = e.yaw; a.pitch = lerp(a.pitch ?? 0, 0, Math.min(1, dtS * 8));
+    a.vel.set(Math.sin(e.yaw) * e.u, 0, Math.cos(e.yaw) * e.u); a.swimSpeed = e.u;
+    // (the C and the flip are the stroke; after it a tetra glides on a straight body, a bigger fish beats on)
+    fishGaitStep(g, st, { u: st.kick || e.t < e.T1 + e.T2 ? 0 : Math.min(e.u, 5 * e.L), L: e.L, dt: dtS, steady: true, still: st.kick || e.t < e.T1 + e.T2 });
+    if (e.done) { a.esc = null; a.escNext = this.t + RECOVER[0] + rand() * (RECOVER[1] - RECOVER[0]); a.wary = this.t + WARY; a.wander = a.yaw; a.fm?.abort?.(); }
+    return true;
+  }
+
+  // Its danger now, or null: the lens, or a hunter of its kind within its reach that comes at it faster than a creep.
+  fishDanger(a, sp) {
+    const c = this.camThreat(a, 22);
+    if (c) return c;
+    const preds = (this._preds ??= {})[a.sp] ??= Object.keys(SPECIES).filter((id) => SPECIES[id].eats?.includes(a.sp));
+    for (const id of preds) for (const b of this.by[id]) {
+      if (b.dead) continue;
+      const dx = a.pos.x - b.pos.x, dz = a.pos.z - b.pos.z, d = Math.hypot(dx, dz) - (b.rad ?? 0.5), v = b.speedNow ?? b.swimSpeed ?? 0;
+      if (d < 3 + 2 * sp.size && Math.abs(a.pos.y - b.pos.y) < 5 && v > 3 && Math.sin(b.yaw ?? 0) * dx + Math.cos(b.yaw ?? 0) * dz > 0) return { x: b.pos.x, z: b.pos.z };
+    }
+    return null;
+  }
+
+  // Sets a fish off after its reaction time, unless it has only just escaped. gen: 0 saw the danger itself, 1 and 2 follow a schoolmate.
+  frighten(a, from, gen) {
+    if (a.dead || a.esc || a.escIn != null || this.t < (a.escNext ?? -1)) return;
+    a.escIn = latency(rand()); a.escFrom = { x: from.x, z: from.z }; a.escGen = gen;
+  }
+
+  // Something fell into the water or splashed there (a frog leaping in): the fish within r cm start.
+  scareFish(p, r) {
+    for (const id of Object.keys(this.by)) if (SPECIES[id].group === 'Fish') for (const a of this.by[id]) if (Math.hypot(a.pos.x - p.x, a.pos.z - p.z) < r) this.frighten(a, p, 0);
+  }
+
+  // The start itself: the way out with the most open water that still leads away from the danger. False when it stays where it is: a fish that trusts to
+  // lying still (it rests on the floor) lets a schoolmate's alarm and a danger that is not close go by.
+  fishBolt(a, sp) {
+    const from = a.escFrom, L = this.fishLen(a, sp), dd = Math.hypot(a.pos.x - from.x, a.pos.z - from.z);
+    if (a.rest?.resting && FISH_RESTS[a.sp] && (a.escGen > 0 || dd > L + 4)) return false;
+    const FS = this._fs ??= flowSenses((x, z) => this.waterTop(x, z)), away = dd > 1e-3 ? Math.atan2(a.pos.x - from.x, a.pos.z - from.z) : (a.yaw ?? 0);
+    FS.W = this.world; FS.occ = this.avoid && this.occ.count ? this.occ : null; FS.a = a; FS.low = sp.band === 'bottom';
+    let best = -1, to = away, room = 0;
+    for (const o of [0, 0.4, -0.4, 0.85, -0.85, 1.3, -1.3, 1.9, -1.9]) {
+      const h = away + o + (rand() - 0.5) * 0.3, sx = Math.sin(h), sz = Math.cos(h), max = Math.min(70, 11 * L);      // (as far as it would glide from its top speed)
+      let r = 0;
+      while (r < max && FS.ok(a.pos.x + sx * (r + 1.2), a.pos.y, a.pos.z + sz * (r + 1.2))) r += 1.2;
+      const s = Math.min(r, 4 * L) * (1.3 + Math.cos(o));
+      if (s > best) { best = s; to = h; room = r; }
+    }
+    a.esc = escapeStart({ L, yaw: a.yaw ?? 0, to, room: Math.max(0, room - 0.5 * L), u: a.vel.length(), side: rand() < 0.5 ? -1 : 1 });
+    a.nib = null; a.dart = false; a.doing = null;
+    if (a.rest?.resting) { a.rest.resting = false; a.rest.left = 3 + 3 * rand(); }
+    if (a.fm) a.fm.F = Math.min(1, a.fm.F + 0.12);                       // (a burst on its white muscle: a few in a row tire it. est)
+    if (a.escGen < 2) for (const b of this.by[a.sp]) if (b !== a && b.pos.distanceTo(a.pos) < FOLLOW.r * L && rand() < FOLLOW.share) this.frighten(b, from, a.escGen + 1);
+    return true;
+  }
+
+  // A swimmer's length as drawn (cm), snout to tail tip; its species' size until the mesh is there.
+  fishLen(a, sp) { const b = this.bodyOf(a.sp), sc = drawScale(a, sp); return (b ? b.hlen * 2 : sp.size) * sc; }
 
   randomWater(minDepth) {
     const W = this.world;
@@ -2524,7 +2671,11 @@ export class Animals {
   // frog (sp.perchSwim) may swim to the foot, in the stroke. Neither walks over water.
   perchFrog(a, sp, dt) {
     const W = this.world, T = W.terrain;
-    const want = W.env.bright() > 0.25 && a.hunger < 0.6 && !a.swimming && !a.order && !a.hop;
+    // By day it sleeps on its perch. At night it is awake and clambers about: up somewhere, a look round of half a minute to two (perchStay), down again, over
+    // to somewhere else (est: how long; before this it only ever sat on the ground at night).
+    const day = W.env.bright() > 0.25;
+    if (!day && a.perch?.ph === 'sit') a.perchStay = (a.perchStay ?? 30 + rand() * 90) - dt; else if (a.perch?.ph !== 'sit') a.perchStay = null;
+    const want = (day || (a.perch ? (a.perchStay ?? 1) > 0 : a.fs === 'sit' && !a.fear)) && a.hunger < 0.6 && !a.swimming && !a.order && !a.hop;
     const P = a.perch;
     a._surfPrev = a._surfOn; a._surfOn = false; a.climbOn = false;
     if (P && !P.path) a.perch = null;                                    // (a perch from an older version: start again)
@@ -2532,7 +2683,7 @@ export class Animals {
       const gone = (P.plant && !W.plants.list.includes(P.plant)) || (P.piece && !W.decor.pieces.includes(P.piece));
       if (P.ph === 'go' && gone) { this.perchQuit(a, P); return false; }
       if ((P.ph === 'sit' && (!want || gone)) || (P.ph === 'up' && gone)) {
-        P.left = gone ? 'gone' : a.order ? 'hunting' : a.hop ? 'hop' : a.hunger >= 0.6 ? 'hungry' : 'dusk';
+        P.left = gone ? 'gone' : a.order ? 'hunting' : a.hop ? 'hop' : a.hunger >= 0.6 ? 'hungry' : day ? 'dusk' : 'roaming';
         P.i = P.ph === 'sit' ? P.path.length - 2 : P.i - 1;              // back down the way it came
         P.ph = 'down';
       }
@@ -3350,7 +3501,7 @@ export class Animals {
         a.pitch = 0;
         a.settle = 1;
         this.frogEnd(a, sp, true);
-        if (hp.splash) W.fx?.addDrop(a.pos.x, a.pos.z, -7, 1.2);       // (a frog landing in the water: a real splash)
+        if (hp.splash) { W.fx?.addDrop(a.pos.x, a.pos.z, -7, 1.2); this.scareFish(a.pos, 6 + 3 * sp.size); }       // (a frog landing in the water: a real splash)
       }
       return;
     }
@@ -3498,7 +3649,7 @@ export class Animals {
   activity(a, sp) {
     const E = this.world.env;
     const light = clamp(E.bright(), 0, 1);
-    let act = 0.3 + 0.9 * light;                                 // quiet at night, active in the light period
+    let act = dielActivity(sp.diel, light);                      // (util/diel.js: a dart frog by day, a tree frog at night)
     act *= 1 + 1.4 * (E.rain ?? 0);                              // out and about after rain
     act *= 0.75 + 0.7 * clamp(a.hunger, 0, 1);
     const RH = a.RH ?? E.humidity;
@@ -5046,7 +5197,8 @@ export class Animals {
     if (!P) return null;
     const c = (this.bodies ??= {})[id];
     if (c && c.geo === geo) return c;
-    const R = geo.attributes.rig?.array ?? null, b = bodyFootprint(P, R);
+    // (a fish's fins count as its body, as they always have: their ids in the rig are for the shader; the guppy's own model has always left them out)
+    const R = geo.attributes.rig?.array ?? null, whole = SPECIES[id]?.group === 'Fish' && id !== 'guppy', b = bodyFootprint(P, whole ? null : R);
     if (!b) return null;
     return (this.bodies[id] = { ...b, feet: feetOf(P, R), geo });
   }
@@ -5441,8 +5593,8 @@ export class Animals {
       if (busy || a.fs !== 'sit' || v.call.t >= v.call.dur) { v.call = null; v.callNext = 20 + rand() * 60; return 0; }
       return callSac(v.call.t, v.call.dur);
     }
-    const E = this.world.env, sinceOn = ((E.minute % 1440) - (E.lightsOn ?? 480) + 1440) % 1440;
-    const mood = (sinceOn < 240 ? 1 : 0.15) * (E.light() > 0.2 ? 1 : 0.2) * (1 + 2 * (E.rain ?? 0));
+    const E = this.world.env;
+    const mood = callMood(sp.diel, E.minute, E.lightsOn ?? 480, E.lightsOff ?? 1200, E.light()) * (1 + 2 * (E.rain ?? 0));      // (dart frogs in the morning, tree frogs after dark)
     v.callNext = (v.callNext ?? 5 + rand() * 40) - dtV * mood;
     if (v.callNext > 0 || busy || a.fs !== 'sit') return 0;
     v.call = { t: 0, dur: 3 + rand() * 6 };
@@ -6053,7 +6205,7 @@ export class Animals {
         // A species with a swimming-pose model draws that one (level already, legs out); the others get the pose from the rig.
         // A frog asleep on its perch (sitting on a leaf, wood or the glass) draws its sleeping-pose model where it has one
         // (legs folded tight, hands under the chin: made from its skeleton, tools/rig/skeleton.mjs).
-        const sleepMesh = frogish && !a.swimming && !a.hop && a.perch?.ph === 'sit' ? this.meshFor(id, null, 'sleep') : null;
+        const sleepMesh = frogish && !a.swimming && !a.hop && a.perch?.ph === 'sit' && asleepBy(sp.diel, this.world.env.bright()) ? this.meshFor(id, null, 'sleep') : null;
         // A frog in the water is drawn by its own body, legs driven through the stroke (util/gait.js swimPose: the skeleton near
         // the camera, the vertex rig far); the static swimming-pose models (<id>.swim.glb) are no longer drawn: a frozen pose sliding
         // through the water read as floating and twitching.
@@ -6096,12 +6248,15 @@ export class Animals {
         if (a.stranded) amp = (an.amp ?? 0.3) * 2.5;
         a.wph = (a.wph ?? a.phase) + dt * (swimming ? 5 + rel * 7 : 3 + rel * 4) * 2 * (a.herp ? 0.5 + (a.hgill ?? 0.3) * 1.4 : 1) * (a.sm ? 1 + 2.4 * (a.sFeed ?? 0) : 1);
         if (walker && !swimming && (a.speedNow ?? 0) > 0.05) a.wph = (a.gait ?? 0) + a.phase;
+        // A fish: the wave and the fins its own swimming asks for (swim(), util/fishgait.js).
+        let gait = a.gait ?? 0, fbend = 0;
+        if (sp.kind === 'swim' && a.fg && !a.stranded) { a.wph = a.fg.phase; amp = waveAmp(a.fg, this.fishLen(a, sp) / sc); if (sp.group === 'Fish') { gait = packFins(a.fg); if (a.esc) fbend = packBend(a.esc.c); } }
         // Legs: stretched out through the first part of a hop and tucked in
         // for the landing; a swimming frog kicks.
         let hop = 0;
         if (a.hop) hop = hopLegs(a.hop.t);
         else if (sw) hop = sw.hop;
-        let pos = a.pos, packed = hop;
+        let pos = a.pos, packed = sp.group === 'Fish' ? fbend : hop;
         if (VIS.has(sp.kind) || sp.kind === 'crawlWater' || sp.kind === 'crawlLand' || sp.kind === 'crab' || sp.kind === 'fly') {
           const v = this.vis(a, sp, dt / this.tf);
           if (VIS.has(sp.kind) && !a.swimming) {
@@ -6111,7 +6266,7 @@ export class Animals {
             a.legCalm = (a.legCalm ?? 1) + ((a.stepping > 0 || a.hop ? 0 : 1) - (a.legCalm ?? 1)) * Math.min(1, dt / this.tf * 7);
             if (a.herp) { v.throat = Math.max(v.throat, (a.hpump ?? 0) * 0.62); v.eye = Math.max(v.eye, a.heye ?? 0); }
             // A perching frog asleep on its leaf by day: eyes shut (drawn down into the head), easing open as it wakes.
-            a.sleepEye = (a.sleepEye ?? 0) + ((a.perch?.ph === 'sit' ? 0.85 : 0) - (a.sleepEye ?? 0)) * Math.min(1, dt / this.tf * 2);
+            a.sleepEye = (a.sleepEye ?? 0) + ((a.perch?.ph === 'sit' && asleepBy(sp.diel, this.world.env.bright()) ? 0.85 : 0) - (a.sleepEye ?? 0)) * Math.min(1, dt / this.tf * 2);
             if (a.sleepEye > 0.01) v.eye = Math.max(v.eye, a.sleepEye);
             packed = packAnim(hop, v.breath, v.throat, v.eye, 0, a.legCalm);
             a.visBTE = [v.breath, v.throat, v.eye];          // (a one-body frog draws them on its own body: the breathing pump, the throat, the eyes)
@@ -6248,7 +6403,7 @@ export class Animals {
         } else if (cm?._lo?.finish?.rig2) {
           // A body that bends without a mind steering its head (a fish, the skink): the turn's C-bend and tail, and the legs' turning mix.
           const tp = a.turnPose ?? NO_TURN, [hy2, bend2, tail2] = limitRig(planOf(sp), tp[0] + (a.visYaw ?? 0), tp[1], tp[2]);
-          cm.put(pos, q, sc, a.wph, amp, a.gait ?? 0, packed, cam ? cam.distanceToSquared(a.pos) : 1e9, hy2, 0, bend2, tail2, 1, 0, 0, 0, a.turnMix ?? 0);
+          cm.put(pos, q, sc, a.wph, amp, gait, packed, cam ? cam.distanceToSquared(a.pos) : 1e9, hy2, 0, bend2, tail2, 1, 0, 0, 0, a.turnMix ?? 0);
         } else cm.put(pos, q, sc, a.wph, cm?._lo?.finish?.turnSweep?.inY ? a.turnMix ?? 0 : amp, a.gait ?? 0, packed, cam ? cam.distanceToSquared(a.pos) : 1e9);   // (a frog's anim.y: the turning mix)
         // Its contact shadow: the body's outline (or a disc for the small and the unmeasured), fading as it leaves the ground.
         if (!swimming && !a.wallMode && !a.perch && !a.onWall && sp.kind !== 'egg' && (a.rad ?? 0) >= 0.25) {

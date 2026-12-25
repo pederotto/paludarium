@@ -27,6 +27,15 @@ export const TADPOLE_REST = { day: DAY_SHARE, night: NIGHT_SHARE, restMean: REST
 // feeding swims and wakes; no project source gives them.
 export const LARVA_REST = { day: 0.82, night: 0.86, restMean: 40, ambush: true, wakeR: 4, settle: 1.5 };
 
+// Fish that sit (25 Dec 2026; they used to creep about the floor all day and night). ESTIMATES, from the care sheets: a bullhead lies on the bottom by day
+// and moves about at dusk and at night; a hillstream loach and an otocinclus cling to a surface and graze most of the time. grip: cm/s of current it holds
+// against; label: what the status says.
+export const FISH_RESTS = {
+  bullhead: { day: 0.94, night: 0.6, restMean: 40, ambush: true, wakeR: 5, settle: 1.5, grip: 30, label: 'Lying in wait on the bottom' },
+  hillloach: { day: 0.7, night: 0.8, restMean: 22, ambush: false, wakeR: 5, settle: 2, grip: 80, label: 'Clinging and grazing' },
+  oto: { day: 0.6, night: 0.75, restMean: 12, ambush: false, wakeR: 5, settle: 2, grip: 30, label: 'Clinging and grazing' },
+};
+
 export function seededRng(seed) {
   let s = seed >>> 0;
   return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -52,7 +61,7 @@ export function restStep(a, dt, ctx) {
     r = a.rest = { rnd, resting: rnd() < share, left: 0, dT: 0, fleeT: 0, flee: null };
     r.left = (r.resting ? restBout(rnd, m) : swimBout(share, rnd, m)) * rnd();      // (start part way through a bout: a group does not settle together)
   }
-  const y = Math.min(0.5, Math.max(0.1, ctx.bh ?? 0.25));
+  const y = Math.min(ctx.bhMax ?? 0.5, Math.max(0.1, ctx.bh ?? 0.25));
   if (r.fleeT > 0) { r.fleeT -= dt; if (r.fleeT <= 0) r.flee = null; }
   r.left -= dt;
   if (ctx.hungry && (!P.ambush || ctx.foodNear)) {                               // feeding comes first (an ambusher only for food in reach)

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fishMind, fishThink, fishOwn, fishEnergy, fishCarry, fishAfter, SLACK, SPENT, REST_LABEL } from '../src/sim/fishmind.js';
-import { currentAt } from '../src/sim/currentat.js';
+import { currentAt, flowSenses } from '../src/sim/currentat.js';
 
 const NEON = { speed: 5, size: 3.2, school: true };
 const uniform = (vx, vz = 0) => (x, y, z, o = {}) => { o.x = vx; o.y = 0; o.z = vz; return o; };
@@ -134,6 +134,101 @@ test('a body resting on the floor is not swept along: the floor layer slows the 
   assert.equal(Math.hypot(...Object.values(fishCarry(lo, true))), 0, 'a resting body holds');
   assert.ok(fishCarry({ x: 12, y: 0, z: 0 }, true).x === 12, 'a torrent still moves it');
   assert.ok(fishCarry(hi, false).x === 5, 'a swimming body is carried');
+});
+
+test('in still water a fish that wants to go into the glass turns along it, it does not hang there (25 Dec 2026)', () => {
+  const still = uniform(0), ok = box(30, 15);
+  for (const [sp, seed] of [[NEON, 0.1], [NEON, 0.7], [{ speed: 3, size: 5, school: true }, 0.4], [{ speed: 18, size: 11, school: true }, 0.9]]) {
+    const m = fishMind(sp, seed), p = { x: 0, y: 5, z: 14 }, w = {}, own = {}, dt = 0.05;
+    let wander = 0, way = 0, still0 = 0, longest = 0;                    // (0: straight at the glass at z = 15)
+    for (let t = 0; t < 60; t += dt) {
+      still(p.x, p.y, p.z, w);
+      const I = fishThink(m, { dt, ...p, w, want: { x: Math.sin(wander) * 0.6 * sp.speed, z: Math.cos(wander) * 0.6 * sp.speed }, probe: still, ok, edge: null });
+      if (I.turned != null) wander = I.turned;
+      fishOwn(m, { x: (I.dir?.x ?? 0) * 0.6 * sp.speed, y: 0, z: (I.dir?.z ?? 0) * 0.6 * sp.speed }, w, I.cap, I.hold ? 2 : 0, own);
+      const u = Math.hypot(own.x, own.z); p.x += own.x * dt; p.z += own.z * dt; way += u * dt;
+      still0 = u < 0.05 * sp.size ? still0 + dt : 0; longest = Math.max(longest, still0);
+      assert.ok(ok(p.x, p.y, p.z), 'left the water');
+    }
+    assert.ok(longest < 3, `hung still for ${longest.toFixed(1)} s (speed ${sp.speed})`);
+    assert.ok(way > 60 * 0.3 * sp.speed, `went ${way.toFixed(0)} cm`);
+  }
+});
+
+test('beside a jet it would not hold in, a fish that wants to go through it goes round, it does not hang there (25 Dec 2026)', () => {
+  // a jet of 14 cm/s along x in |z - 6| < 3, slack water elsewhere
+  const jet = (x, y, z, o = {}) => { o.x = Math.abs(z - 6) < 3 ? 14 : 0; o.y = 0; o.z = 0; return o; }, ok = box(30, 15), sp = { speed: 6, size: 5, school: true };
+  for (const seed of [0.2, 0.5, 0.8]) {
+    const m = fishMind(sp, seed), p = { x: 0, y: 5, z: 0 }, w = {}, own = {}, dt = 0.05; let wander = 0, idle = 0, longest = 0;
+    for (let t = 0; t < 60; t += dt) {
+      jet(p.x, p.y, p.z, w);
+      const I = fishThink(m, { dt, ...p, w, want: { x: Math.sin(wander) * 1.8, z: Math.cos(wander) * 1.8 }, probe: jet, ok, edge: null });
+      if (I.turned != null) wander = I.turned;
+      fishOwn(m, { x: (I.dir?.x ?? 0) * 1.8, y: 0, z: (I.dir?.z ?? 0) * 1.8 }, w, I.cap, I.hold ? 2 : 0, own);
+      p.x = Math.max(-29, Math.min(29, p.x + (own.x + w.x) * dt)); p.z = Math.max(-14, Math.min(14, p.z + own.z * dt));
+      idle = Math.hypot(own.x, own.z) < 0.2 ? idle + dt : 0; longest = Math.max(longest, idle);
+    }
+    assert.ok(longest < 4, `hung for ${longest.toFixed(0)} s`);
+  }
+});
+
+test('in still open water a fish that is not tired keeps going where it likes: a slow one too (25 Dec 2026)', () => {
+  const still = uniform(0), ok = box(60, 25), bad = [];
+  for (const v of [1.5, 1.8, 2, 2.5, 3, 4, 5, 6, 13, 18]) for (const seed of [0.11, 0.37, 0.62, 0.93]) {
+    const sp = { speed: v, size: 5, school: true }, m = fishMind(sp, seed), p = { x: 0, y: 5, z: 0 }, w = {}, own = {}, dt = 0.05;
+    let wander = seed * 6, idle = 0, longest = 0;
+    for (let t = 0; t < 120; t += dt) {
+      still(p.x, p.y, p.z, w); wander += Math.sin(t * 1.3 + seed * 20) * 0.6 * dt;
+      const e = 0.3 * v, I = fishThink(m, { dt, ...p, w, want: { x: Math.sin(wander) * e, z: Math.cos(wander) * e }, probe: still, ok, edge: null });
+      if (I.turned != null) wander = I.turned;
+      fishOwn(m, { x: (I.dir?.x ?? 0) * e, y: 0, z: (I.dir?.z ?? 0) * e }, w, I.cap, I.hold ? 2 : 0, own);
+      p.x += own.x * dt; p.z += own.z * dt; idle = Math.hypot(own.x, own.z) < 0.03 * v ? idle + dt : 0; longest = Math.max(longest, idle);
+    }
+    if (longest > 5) bad.push(`speed ${v}: ${longest.toFixed(0)} s`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+// A tank for flowSenses: the ground's height, and one upright root (a wall of cells 1.5 cm thick at x = 6, 16 cm wide, floor to surface).
+const rootTank = (ground = () => 0) => {
+  const S = flowSenses(() => 20);
+  S.W = { terrain: { heightAt: ground }, water: {} };
+  S.occ = { count: 1, solidAt: (x, y, z) => x > 5.25 && x < 6.75 && Math.abs(z) < 8 };
+  return S;
+};
+
+test('a fish does not choose a spot behind a root, and one in its cells may leave them (25 Dec 2026)', () => {
+  const S = rootTank();
+  assert.equal(S.ok(12, 10, 0), true, 'the spot behind it is open water');
+  assert.equal(S.clear(0, 10, 0, 12, 0), false, 'the way there is not');
+  assert.equal(S.clear(0, 10, 0, 0, 12), true, 'along it is free');
+  assert.equal(S.clear(6, 10, 0, 0, 0), true, 'from inside the cells, out');
+  assert.equal(S.clear(6, 10, 0, 6, 4), false, 'from inside the cells, further along inside them');
+});
+
+test('a bottom fish can go uphill: a spot is judged at the height of the ground there (25 Dec 2026)', () => {
+  const S = rootTank((x) => Math.max(0, -x * 0.4));                      // rises 0.4 cm a cm toward -x
+  S.low = false; assert.equal(S.ok(-8, 1, 0), false, 'at the height it is at now the spot is in the ground');
+  S.low = true; assert.equal(S.ok(-8, 1, 0), true);
+});
+
+test('a fish that wants to go through a root turns and swims on, it does not push at it (25 Dec 2026)', () => {
+  const S = rootTank(), still = uniform(0), inside = box(19, 19), ok = (x, y, z) => inside(x, y, z) && S.ok(x, y, z), bad = [];
+  for (const [sp, seed] of [[NEON, 0.1], [NEON, 0.7], [{ speed: 3, size: 5, school: true }, 0.4], [{ speed: 13, size: 9, school: true }, 0.9]]) {
+    const m = fishMind(sp, seed), p = { x: 3, y: 10, z: 0 }, w = {}, own = {}, dt = 0.05, e = 0.6 * sp.speed;
+    let wander = Math.PI / 2, pushed = 0, longest = 0;                   // (straight at the root)
+    for (let t = 0; t < 60; t += dt) {
+      still(p.x, p.y, p.z, w);
+      const I = fishThink(m, { dt, ...p, w, want: { x: Math.sin(wander) * e, z: Math.cos(wander) * e }, probe: still, ok, edge: null, clear: S.clear });
+      if (I.turned != null) wander = I.turned;
+      fishOwn(m, { x: (I.dir?.x ?? 0) * e, y: 0, z: (I.dir?.z ?? 0) * e }, w, I.cap, I.hold ? 2 : 0, own);
+      const nx = p.x + own.x * dt, nz = p.z + own.z * dt, hit = S.occ.solidAt(nx, 10, nz) || !inside(nx, 10, nz);
+      if (!hit) { p.x = nx; p.z = nz; }
+      pushed = hit || Math.hypot(own.x, own.z) < 0.05 * sp.speed ? pushed + dt : 0; longest = Math.max(longest, pushed);
+    }
+    if (longest > 3) bad.push(`speed ${sp.speed}: ${longest.toFixed(0)} s`);
+  }
+  assert.deepEqual(bad, []);
 });
 
 test('the mind uses no Math.random (its stream is seeded)', () => {

@@ -46,10 +46,12 @@
 //             instead of in diagonal pairs (seven pairs of isopod legs or five of a shrimp's walking in two groups shuffled).
 
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, positionLocal, normalLocal, float, vec3, vec4, sin, cos, max, min, abs, floor, fract, select, sign, cross, dot, pow, mix, smoothstep, transformNormalToView, varyingProperty, time } from 'three/tsl';
+import { Fn, attribute, positionLocal, normalLocal, float, vec3, vec4, sin, cos, atan, max, min, abs, floor, fract, select, sign, cross, dot, pow, mix, normalize, smoothstep, transformNormalToView, varyingProperty, time } from 'three/tsl';
 import { bodyGeometry } from './mesher.js';
 import { packAnim, unpackAnim, rig2Pack, TURN_Q } from '../../util/gait.js';
 import { limbFrame, turnFrame } from '../../util/turn.js';
+import { FIN_Q } from '../../util/fishgait.js';
+import { BEND_Q } from '../../util/fishstart.js';
 
 const SWIM_WAVE = 2.2;     // waves per body length x 2 of a swimming caudate (wavelength 0.9 of the body)
 import { PLANS } from '../../util/bodyplan.js';
@@ -188,7 +190,7 @@ function turnFinish(finish, geometry) {
   const out = { ...finish };
   if (finish.rig2 && finish.rig2.len == null) {
     if (!R) delete out.rig2;
-    else { let z0 = Infinity, z1 = -Infinity; for (let i = 2; i < P.length; i += 3) { if (P[i] < z0) z0 = P[i]; if (P[i] > z1) z1 = P[i]; } out.rig2 = { ...finish.rig2, len: +(z1 - z0).toFixed(3) }; }
+    else { let z0 = Infinity, z1 = -Infinity; for (let i = 2; i < P.length; i += 3) { if (P[i] < z0) z0 = P[i]; if (P[i] > z1) z1 = P[i]; } out.rig2 = { ...finish.rig2, len: +(z1 - z0).toFixed(3), z1: +z1.toFixed(3) }; }
   }
   if (typeof finish.turnSweep === 'string') {
     const tf = turnFrame(PLANS[finish.turnSweep], limbFrame(P, R), 1);
@@ -248,6 +250,11 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
   const swimmer = !!(rig2?.len && !finish.invert && legAxis !== 'x' && !skin);   // a newt, salamander or axolotl (legs, a tail; swims)
   const side = legAxis === 'x';
   const inv = finish.invert ?? null;
+  // finish.undulate (a fish, a tadpole): the measured sweep along the body, [a, b, c] of a + b s + c s^2 (util/fishgait.js ENVELOPE), and the
+  // shading normal turns with the bending body, so light runs along the flank as it swims (left as modelled, a beating tail was lit as if still).
+  const und = skin || side ? null : finish.undulate ?? null;
+  const vSlope = und ? varyingProperty('float', 'vSlope') : null;     // how far round the bent body has turned at this vertex (radians about y)
+  const arc = und && rig2?.z1 != null;                                // a fish: anim.w is the bend of its escape (util/fishstart.js packBend), not a packed pose
   const vCurl = inv?.curl ? varyingProperty('float', 'vCurl') : null;   // the curl's angle at this vertex, for its normal
   m.positionNode = Fn(() => {
     const spine = rig.x, leg = rig.y, legT = rig.z;
@@ -255,13 +262,14 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
     const p = positionLocal.toVar();
     // Head and body steering (finish.rig2): the head turns about the neck on its own, the body curves into a C, the tail swings.
     const ts = finish.turnSweep && !finish.invert && !side ? finish.turnSweep : null;
-    let tau = float(0);
+    let tau = float(0), fishA2 = null;
     if (rig2 && !skin) {
       // (A's top bits carry the turning mix, util/gait.js rig2Pack: taken off before the rest is unpacked)
       const a2r = attribute('iAnim2', 'vec4');
       const tq = floor(a2r.z.mul(1 / TURN_Q));
       const a2 = vec4(a2r.x, a2r.y, a2r.z.sub(tq.mul(TURN_Q)), a2r.w);
       if (ts) tau = tq.sub(floor(tq.mul(0.125)).mul(8)).div(7).mul(select(tq.greaterThanEqual(8), float(-1), float(1)));
+      fishA2 = a2;
       const { neck, s0, s1, neckY, len } = rig2;
       const noLeg = leg.lessThan(0.5).select(float(1), float(0));
       const hw = float(1).sub(smoothstep(s0, s1, spine)).mul(noLeg);
@@ -316,8 +324,26 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
         k = k.add(pose.mul(SWIM_WAVE * 3.14159 - wave * 3.14159));
         profile = profile.add(pose.mul(spineW.mul(spineW.mul(0.65).add(0.35)).sub(profile)));
       }
+      if (und) profile = spineW.mul(spineW.mul(und[2]).add(und[1])).add(und[0]);
       const lagF = flow ? abs(matId.sub(2)).lessThan(0.5).select(legT.mul(flow.lag ?? 1.2), float(0)) : float(0);
-      p.x.addAssign(sin(spineW.mul(k).add(lagF).sub(anim.x)).mul(anim.y).mul(profile));
+      const wv = spineW.mul(k).add(lagF).sub(anim.x).toVar();
+      p.x.addAssign(sin(wv).mul(anim.y).mul(profile));
+      if (und) {
+        let ds = anim.y.mul(cos(wv).mul(k).mul(profile).add(sin(wv).mul(spineW.mul(2 * und[2]).add(und[1]))));
+        if (rig2) { const uf = rig2Unpack(fishA2); ds = ds.add(uf.bend.mul(2 * rig2.len).mul(spineW.sub(0.4))).add(uf.tail.mul(4 * rig2.len).mul(max(spineW.sub(0.5).mul(2), float(0)))); }
+        const ang = atan(ds.mul(-1 / (rig2?.len ?? 3))).toVar();
+        if (arc) {
+          // The C of a fast start: the body is laid along an arc about a point 0.38 of its length behind the snout (its centre of mass), head and tail to the
+          // same side, its length kept (pushed sideways instead, as the small bend of a turn is, a C this deep would stretch the body by half).
+          const cb = select(anim.w.greaterThan(0.001).and(anim.w.lessThan(1.999)), anim.w.sub(1).mul(BEND_Q), float(0)).toVar(), zc = rig2.z1 - 0.38 * rig2.len;
+          const u = p.z.sub(zc).toVar(), ph = u.mul(cb).div(rig2.len).toVar(), flat = abs(ph).lessThan(0.002), d = select(flat, float(1), ph);
+          const sx = select(flat, ph.mul(0.5), float(1).sub(cos(ph)).div(d)), sz = select(flat, float(1), sin(ph).div(d)), x0 = p.x.toVar();
+          p.x.assign(u.mul(sx).sub(cb.mul(0.03 * rig2.len)).add(x0.mul(cos(ph))));
+          p.z.assign(u.mul(sz).add(zc).sub(x0.mul(sin(ph))));
+          ang.addAssign(ph);
+        }
+        vSlope.assign(ang);
+      }
     }
     // Legs: diagonal pairs (front left + back right) move together. The foot is up while sin(phase) > 0 and swings forward
     // then, so it is on the ground the other half of the cycle, when it moves back relative to the body at a constant speed
@@ -489,7 +515,9 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
       const clock = time.mul(flow.rate ?? 7).add(anim.x.mul(0.5)).add(spine.mul(5));
       const rip = sin(clock.sub(d.mul(flow.wave ?? 7)).add(positionLocal.y.mul(2.2))).mul(d.mul(flow.ripple ?? 0.035)).mul(root);
       const isPect = abs(floor(leg).sub(23)).lessThan(0.5).select(float(1), float(0));   // (floor: a tail's rig.y carries its rim closeness)
-      const beat = sin(time.mul(flow.pectRate ?? 26).add(anim.x.mul(0.3)).add(sign(positionLocal.x).mul(0.6))).mul(d).mul(flow.pect ?? 0.45);
+      // (rows: the pectorals' own phase and strength come with the animal in anim.z, util/fishgait.js packFins: they row while it hangs and fold back at speed)
+      const fq = floor(anim.z.mul(1 / FIN_Q)), ph = flow.rows ? anim.z.sub(fq.mul(FIN_Q)) : time.mul(flow.pectRate ?? 26).add(anim.x.mul(0.3));
+      const beat = sin(ph.add(sign(positionLocal.x).mul(0.6)).sub(d.mul(flow.rows ? flow.wave * 0.12 : 0))).mul(d).mul(flow.pect ?? 0.45).mul(flow.rows ? fq.div(15) : float(1));
       p.addAssign(normalLocal.mul(rip.mul(float(1).sub(isPect.mul(0.6))).add(beat.mul(isPect)).mul(finK)));
     } else p.addAssign(normalLocal.mul(sin(anim.x.mul(1.7).add(positionLocal.z.mul(4)).add(positionLocal.y.mul(3))).mul(flutter).mul(isFin.select(float(1), float(0)))));
     if (skin) {
@@ -500,7 +528,7 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
     return qrot(q, p.mul(iPos.w)).add(iPos.xyz);
   })();
   // A curled body turns its normals with it (about x, by the angle at the vertex), or a rolled isopod is lit as if still flat.
-  const curl = (v) => (vCurl ? vec3(v.x, v.y.mul(cos(vCurl)).sub(v.z.mul(sin(vCurl))), v.z.mul(cos(vCurl)).add(v.y.mul(sin(vCurl)))) : v);
+  const curl = (v) => (vSlope ? vec3(v.x.mul(cos(vSlope)).add(v.z.mul(sin(vSlope))), v.y, v.z.mul(cos(vSlope)).sub(v.x.mul(sin(vSlope)))) : vCurl ? vec3(v.x, v.y.mul(cos(vCurl)).sub(v.z.mul(sin(vCurl))), v.z.mul(cos(vCurl)).add(v.y.mul(sin(vCurl)))) : v);
   const nView = transformNormalToView(qrot(q, curl(n)));
   m.normalNode = nmap ? nmap(nView) : nView;                  // a body with a baked normal map (skin relief) perturbs it; none: unchanged
   // The clear coat gets the turned normal too: left alone, three.js lights it with the mesh's own normal in the model's unturned

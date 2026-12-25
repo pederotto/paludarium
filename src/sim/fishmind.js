@@ -17,7 +17,7 @@ export const FATIGUE_S = 20;      // s to fill F at twice the power it can susta
 export const RECOVER_S = 120;     // s to empty F while holding still
 export const TIRED = 0.6, SPENT = 0.9, RESTED = 0.2;   // F at which it is tired (rests), spent (barely swims), rested again
 export const THINK = 0.5;         // s between choices
-export const REACH = 10;          // cm: how far the spots it weighs lie
+export const REACH = 10;          // cm: how far the spots it weighs lie (a fish that cruises faster than 8 cm/s: 1.2 s of its way)
 export const HORIZON = 10;        // s of holding a spot that the score counts
 export const TIRED_HOLD = 4;      // weight on holding when tired
 export const WANT = 1.5;          // pull (power x s) of the way its behaviour wants to go (wander, school)
@@ -40,7 +40,7 @@ export const power = (m, u) => BASAL + (u / m.Us) ** 3;
 export function fishMind(sp, phase = 0) {
   const rnd = seededRng((Math.floor((phase ?? 0) * 1e6) ^ 0x5BD1E995) >>> 0), v = sp.speed ?? 3;
   return {
-    v, Us: SUSTAIN * v, Ub: BURST * v, flow: sp.flow ?? FLOW_DEFAULT, size: sp.size ?? 3, F: 0, work: 0, rnd,
+    v, reach: Math.max(REACH, 1.2 * v), slow: Math.max(2, 0.25 * v), Us: SUSTAIN * v, Ub: BURST * v, flow: sp.flow ?? FLOW_DEFAULT, size: sp.size ?? 3, F: 0, work: 0, rnd,
     next: rnd() * THINK, goal: null, best: null, tired: false, resting: false, side: rnd() < 0.5 ? -1 : 1, escT: 0, edgeT: 0, fleeT: 0, _f: { x: 0, z: 0 },
     I: { dir: null, hold: true, escape: false, cap: 0, burst: 0, label: null }, _d: { x: 0, z: 0 },
     st: { t: 0, slack: 0, pin: 0, pinMax: 0, c: 0, s: 0, d: 0 },
@@ -62,7 +62,8 @@ export function fishEnergy(m, u, dt) {
 }
 
 // The water that moves the body: all of it, except that a body lying on the floor grips against water slower than GRIP.
-export const fishCarry = (w, resting) => (resting && Math.hypot(w.x, w.y, w.z) < GRIP ? ZERO : w);
+// (grip: what this species holds against: a hillstream loach's fins are a sucker)
+export const fishCarry = (w, resting, grip = GRIP) => (resting && Math.hypot(w.x, w.y, w.z) < grip ? ZERO : w);
 
 // Its own velocity through the water (into out; out may be d) for the ground velocity d its behaviour asks for, in water w, within cap.
 // mode 0 travel: the ground speed with the least work per distance (faster when the water helps: riding); d = 0: it drifts.
@@ -119,6 +120,7 @@ function travel(m, x, z, cx, cz, w, wc) {
 }
 
 // Weigh the spots: stay, the goal, the slackest spot seen, the way it wants to go, three at random within REACH.
+const TURNS = [0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2, 2.6, -2.6, Math.PI];      // radians off the way it wanted
 const CX = new Float64Array(8), CZ = new Float64Array(8), WV = { x: 0, y: 0, z: 0 };
 function choose(m, s) {
   const { x, y, z, w, want } = s;
@@ -126,15 +128,30 @@ function choose(m, s) {
   CX[n] = x; CZ[n++] = z;
   const gk = m.goal ? n : -1;
   if (m.goal) { CX[n] = m.goal.x; CZ[n++] = m.goal.z; }
-  if (m.best && Math.hypot(m.best.x - x, m.best.z - z) > 2 * REACH) m.best = null;
+  if (m.best && Math.hypot(m.best.x - x, m.best.z - z) > 2 * m.reach) m.best = null;
   if (m.best) { CX[n] = m.best.x; CZ[n++] = m.best.z; }
   const wn = want ? Math.hypot(want.x, want.z) : 0, wk = wn > 1e-3 ? n : -1;
-  if (wk >= 0) { CX[n] = x + want.x / wn * 0.6 * REACH; CZ[n++] = z + want.z / wn * 0.6 * REACH; }
-  for (let k = 0; k < 3; k++) { const a = m.rnd() * 2 * Math.PI, r = REACH * Math.sqrt(m.rnd()); CX[n] = x + Math.sin(a) * r; CZ[n++] = z + Math.cos(a) * r; }
-  let bi = 0, bs = Infinity, cur = Infinity, bh = Infinity, bhi = -1;
+  m.turned = null;
+  if (wk >= 0) {
+    // The way it wants to go; when that ends in the glass or a bank, or from slack water in a jet it would not hold in, it turns along it, to the nearest open way
+    // (m.turned: the heading, for its wander). (That spot used to be dropped or to lose, staying put was then the cheapest, and fish hung before the back glass or
+    // beside the filter's return for up to two and a half minutes.)
+    const h = Math.atan2(want.x, want.z), r = 0.6 * m.reach;
+    const slack = Math.hypot(w.x, w.z) < SLACK * m.Us;
+    const open = (px, pz) => { if (!s.ok(px, y, pz) || (s.clear && !s.clear(x, y, z, px, pz))) return false; if (!slack) return true; const wc = s.probe(px, y, pz, WV), cl = Math.hypot(wc.x, wc.z); return cl < 0.4 * m.Us || (cl < 0.7 * m.Us && m.flow >= 0.9); };
+    CX[n] = x + want.x / wn * r; CZ[n] = z + want.z / wn * r;
+    if (!open(CX[n], CZ[n])) for (const o of TURNS) {
+      const k = h + o * m.side, px = x + Math.sin(k) * r, pz = z + Math.cos(k) * r;
+      if (open(px, pz)) { CX[n] = px; CZ[n] = pz; m.turned = k; break; }
+    }
+    n++;
+  }
+  for (let k = 0; k < 3; k++) { const a = m.rnd() * 2 * Math.PI, r = m.reach * Math.sqrt(m.rnd()); CX[n] = x + Math.sin(a) * r; CZ[n++] = z + Math.cos(a) * r; }
+  let ways = 0, bi = 0, bs = Infinity, cur = Infinity, bh = Infinity, bhi = -1;
   for (let k = 0; k < n; k++) {
     const cx = CX[k], cz = CZ[k];
-    if (k > 0 && !s.ok(cx, y, cz)) continue;
+    if (k > 0 && (!s.ok(cx, y, cz) || (s.clear && !s.clear(x, y, z, cx, cz)))) continue;
+    if (k > 0 && Math.hypot(cx - x, cz - z) > 1.5) ways++;
     const wc = k === 0 ? w : s.probe(cx, y, cz, WV), cl = Math.hypot(wc.x, wc.z), hold = power(m, cl);
     if (k > 0 && cl >= SLACK * m.Us && s.edge?.(cx, y, cz, m.size)) continue;   // never a goal at the glass or the intake in moving water
     const sc = travel(m, x, z, cx, cz, w, wc) + hold * HORIZON * (m.tired ? TIRED_HOLD : 1)
@@ -144,6 +161,7 @@ function choose(m, s) {
     if (sc < bs) { bs = sc; bi = k; }
     if (hold < bh) { bh = hold; bhi = k; }
   }
+  m.boxed = !ways;                                                       // nowhere to swim to at this height: it goes over (swim())
   if (bhi >= 0) { m.best ??= { x: 0, z: 0 }; m.best.x = CX[bhi]; m.best.z = CZ[bhi]; }
   if (gk >= 0 && bi !== gk && bs > cur - HYST * Math.abs(cur) - 0.05) return;
   m.goal ??= { x: 0, z: 0 };
@@ -184,10 +202,11 @@ export function fishThink(m, s) {
   m.edgeT = wl >= SLACK * m.Us && s.edge?.(x, y, z, m.size) ? m.edgeT + s.dt : 0;
   if (m.edgeT > EDGE_S && m.fleeT <= 0) flee(m, s, wl);
   m.next -= s.dt;
-  if (m.next <= 0) { m.next = Math.max(m.next + THINK, 0.1); choose(m, s); }
+  I.turned = null;
+  if (m.next <= 0) { m.next = Math.max(m.next + THINK, 0.1); choose(m, s); I.turned = m.turned; I.boxed = m.boxed; }
   const g = m.goal, dx = g ? g.x - x : 0, dz = g ? g.z - z : 0, dl = Math.hypot(dx, dz), there = !g || dl < 1;
   m.resting = m.tired && there && wl < SLACK * m.Us;
-  if (dl < 1e-3) I.dir = null; else { const k = Math.min(1, dl / 2) / dl; m._d.x = dx * k; m._d.z = dz * k; I.dir = m._d; }   // slows on the last 2 cm
+  if (dl < 1e-3) I.dir = null; else { const k = Math.min(1, dl / m.slow) / dl; m._d.x = dx * k; m._d.z = dz * k; I.dir = m._d; }   // slows on the last 2 cm (a fast fish: a quarter second's way)
   I.hold = there;
   if (m.fleeT > 0) {
     m.fleeT = dl < 1 ? 0 : m.fleeT - s.dt;

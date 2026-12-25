@@ -7,6 +7,7 @@
 // Fins carry material M.FIN (see-through, second blended pass), the stripe of a neon is M.IRIDESCENT, and the eyes
 // are analytic (finish.eyes) so the pupil and the catchlight are exact at any mesh detail.
 // bottom-fish.js reuses fishBody, sheet, pairFin, caudalPoly and fanPaint from here.
+import { finAt } from '../fishfins.js';
 import { smin, clamp01, lerp3, mul3, C, cells, cap, M } from '../kit.js';
 
 export const sm = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -158,7 +159,14 @@ export function fishBody(o) {
   };
   return {
     sdf, color, mat, cell: o.cell, lo: [-o.box[0], o.box[1], zTip - 0.15], hi: [o.box[0], o.box[2], zs + 0.2],
-    rig: (x, y, z) => [clamp01((zs - z) / (zs - zTip)), 0, 0],
+    len: o.total,
+    // (a fin's own id and how far out from the body the point is: the shader moves the membranes by them, instanced.js finFlow)
+    rig: (x, y, z) => {
+      const s = clamp01((zs - z) / (zs - zTip));
+      if (!onFin(x, y, z)) return [s, 0, 0];
+      prof(z);
+      return [s, finAt(s, Math.abs(x) > 0.09 ? 1 : 0, (y - pcy) / phy), Math.max(0, bodyD(x, y, z))];
+    },
     finish: { rough: 0.3, coat: 0.6, coatRough: 0.1, grain: 12, bump: 0.01, grainAmt: 0.3, tone: 0.03, flutter: 0.02, finOpacity: 0.42, eyes: eyeSpecs, ...o.finish },
   };
 }
