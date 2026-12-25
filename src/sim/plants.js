@@ -10,7 +10,7 @@ import { plantLeafMap, hartstongueEnv, plantMaps } from './plant-leaves.js';
 import { MAT, TANK } from './tank.js';
 import { plantFit } from './placement.js';
 import { waterCondition, emergentBoost } from './plantpond.js';
-import { TEX, modelParts } from '../render/assets.js';
+import { TEX, modelParts, fetchModels } from '../render/assets.js';
 import { FLOWERING, BROMELIAD_FLOWER, headMatrix } from './flowering.js';
 import { FlowerMesh, flowerGeometry, packRGB, packSway, FLOWER } from '../render/flowers.js';
 import { newBloom, stepBloom, bloomLook, cycleOf, dayOpen, AFTER, packBloom, unpackBloom } from './bloom.js';
@@ -163,8 +163,8 @@ export const PLANTS = {
     note: 'Low trailing plant (Poly Haven scan). Softens rock edges.',
     model: 'weed_plant_02', material: { amp: 0.15, speed: 0.8 },
   },
-  // Generated scans (Meshy, 8 Oct 2026; tools/meshy-piece.mjs, sources in art-src/drop/). `lazy`: their models load in the background after
-  // the title screen (preloadMore) and a game waits for them before it builds a tank (Game.buildTank), as the hardscape does (sim/decor.js).
+  // Generated scans (Meshy, 8 Oct 2026; tools/meshy-piece.mjs, sources in art-src/drop/). `lazy`: their models load in the background
+  // once the title or a tank is up (preloadMore), and a tank that holds some asks for just those first (Game.need), as the hardscape does (sim/decor.js).
   // `model` may be a list: every mesh of every file is a variant.
   hosta: {
     name: 'Hosta', habitat: 'land', humidity: [55, 100], light: 0.35, size: 1, modelSize: 20, room: 0.6, lazy: true,
@@ -940,6 +940,9 @@ export class Plants {
   constructor(scene) {
     this.scene = scene;
     this.list = [];
+    this.missing = new Set();   // species whose model did not arrive
+    this.loads = new Map();    // lazy species → its load
+    this.kept = [];             // saved plants that cannot be shown for that reason (hold)
     this.meshes = {};
     this.variants = {};
     this.ready = null;   // the lazy model plants' load (preloadMore)
@@ -989,9 +992,10 @@ export class Plants {
   // Photoscanned plants: each mesh in the model becomes a variant, recentred
   // with its base at the origin and scaled to 1 across.
   async preload() {
+    fetchModels(Object.values(PLANTS).flatMap((sp) => (sp.model && !sp.lazy ? sp.model : [])));
     for (const [id, sp] of Object.entries(PLANTS)) {
       if (!sp.model || sp.lazy) continue;
-      await this.loadModelPlant(id, sp);
+      try { await this.loadModelPlant(id, sp); } catch (e) { console.warn('plant model', id, e.message); this.missing.add(id); }
     }
   }
 
@@ -1003,11 +1007,37 @@ export class Plants {
     this.ready = (async () => {
       for (const [id, sp] of Object.entries(PLANTS)) {
         if (!sp.model || !sp.lazy) continue;
-        try { await this.loadModelPlant(id, sp); } catch (e) { console.warn('plant model', id, e); }
+        await this.loadLazy(id);
         await pause();
       }
     })();
     return this.ready;
+  }
+
+  // One lazy species, once, whoever asks first; and these now, for a tank about to be built (as Decor.loadType and Decor.need).
+  loadLazy(id) {
+    if (!this.loads.has(id)) this.loads.set(id, this.loadModelPlant(id, PLANTS[id]).catch((e) => { console.warn('plant model', id, e.message); this.missing.add(id); }));
+    return this.loads.get(id);
+  }
+  async need(ids) {
+    const want = [...new Set(ids)].filter((id) => PLANTS[id]?.model && PLANTS[id].lazy && !this.variants[id]);
+    fetchModels(want.filter((id) => !this.loads.has(id)).flatMap((id) => PLANTS[id].model));
+    for (const id of want) await this.loadLazy(id);
+  }
+
+  // The models that did not arrive, once more (Game.buildTank, before a tank is built).
+  async fetchMissing() {
+    const again = [...this.missing]; this.missing.clear();
+    for (const id of again) try { await this.loadModelPlant(id, PLANTS[id]); } catch (e) { console.warn('plant model', id, e.message); this.missing.add(id); }
+  }
+
+  arrived(id) { return !PLANTS[id]?.model || !!this.variants[id]; }
+
+  // A saved plant (World.load) whose model is not here: kept as it is and written back with the save. True when it was.
+  hold(o) {
+    if (!PLANTS[o.id]?.model || this.variants[o.id]) return false;
+    this.kept.push(o);
+    return true;
   }
 
   async loadModelPlant(id, sp) {
@@ -1477,11 +1507,12 @@ export class Plants {
   }
 
   serialize() {
-    return this.list.map((p) => ({ id: p.id, pos: p.pos.toArray().map((v) => +v.toFixed(2)), n: p.normal.toArray().map((v) => +v.toFixed(3)), s: p.surface, v: p.variant, r: +p.rot.toFixed(2), sc: +p.scale.toFixed(2), g: +p.grown.toFixed(2), h: +p.health.toFixed(2), ...(p.bloom ? { b: packBloom(p.bloom) } : {}) }));
+    return this.list.map((p) => ({ id: p.id, pos: p.pos.toArray().map((v) => +v.toFixed(2)), n: p.normal.toArray().map((v) => +v.toFixed(3)), s: p.surface, v: p.variant, r: +p.rot.toFixed(2), sc: +p.scale.toFixed(2), g: +p.grown.toFixed(2), h: +p.health.toFixed(2), ...(p.bloom ? { b: packBloom(p.bloom) } : {}) })).concat(this.kept);
   }
 
   clear() {
     for (const p of [...this.list]) this.remove(p);
+    this.kept = [];
   }
 }
 

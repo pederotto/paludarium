@@ -8,6 +8,7 @@ import { loadCreatureGLB, creaturePartGeometry } from './glb.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parseGuppyLook, tailSize } from '../../content/guppy.js';
 import { paintGuppyModel } from './guppypaint.js';
+import { getFile, keepGood } from '../../util/netfile.js';
 
 const base = () => new URL(`${import.meta.env.BASE_URL}assets/creatures/`, location.href);
 const GEO = new Map(), MAPS = new Map(), TEX = new Map();
@@ -16,7 +17,7 @@ export const guppySexOf = (look) => (parseGuppyLook(look)?.sex === 'male' ? 'mal
 
 // RGBA bytes of an image file, exactly as stored (no colour management: the coordinate map is data).
 async function pixels(url) {
-  const blob = await (await fetch(url)).blob();
+  const blob = new Blob([await getFile(url)]);
   const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(bmp.width, bmp.height) : Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
   const g = c.getContext('2d', { willReadFrequently: true });
@@ -24,9 +25,8 @@ async function pixels(url) {
   return { N: bmp.width, H: bmp.height, data: new Uint8Array(g.getImageData(0, 0, bmp.width, bmp.height).data.buffer) };
 }
 function maps(sex, m) {
-  if (!MAPS.has(sex)) MAPS.set(sex, Promise.all([m.coords, m.parts, m.base].map((f) => pixels(new URL(f, base()).href)))
+  return keepGood(MAPS, sex, () => Promise.all([m.coords, m.parts, m.base].map((f) => pixels(new URL(f, base()).href)))
     .then(([c, p, b]) => ({ N: c.N, H: c.H, coords: c.data, parts: p.data, base: b.data })));
-  return MAPS.get(sex);
 }
 
 // One worker for all looks (painting is ~0.2 s a look at 512 px); the main thread paints when workers are unavailable.
@@ -274,8 +274,8 @@ export async function guppyModel(look, meta) {
     if (r) return r;
   }
   const sex = guppySexOf(look), m = meta.guppy[sex];
-  if (!GEO.has(sex)) GEO.set(sex, loadCreatureGLB(`guppy-${sex}`, { ...meta, file: m.file, lo: m.lo, legs: false }));
-  const [g0, map, mp] = await Promise.all([GEO.get(sex), texture(look, sex, m), maps(sex, m)]);
+  const geo = keepGood(GEO, sex, () => loadCreatureGLB(`guppy-${sex}`, { ...meta, file: m.file, lo: m.lo, legs: false }));
+  const [g0, map, mp] = await Promise.all([geo, texture(look, sex, m), maps(sex, m)]);
   if (!g0) return null;
   const sk = shapeKey(look) ?? '';
   const key = `${sex}:${sk}`;

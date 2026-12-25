@@ -219,9 +219,7 @@ export class World {
 
   async init() {
     await Promise.all([this.decor.preload(), this.plants.preload()]);
-    // The generated rocks and wood (PIECES `lazy`) load in the background; a game's tank waits for them (decor.ready, Game.buildTank).
-    this.decor.preloadMore();
-    this.plants.preloadMore();
+    // (the generated rocks and wood and the scanned plants, `lazy` in PIECES and PLANTS, come later: Game.background)
   }
 
   // Starts over in this world as if it had just been built (the same tank, the same scene objects): the layouts clear what
@@ -430,7 +428,7 @@ export class World {
     this.groundChanged({ quick: true });
     this.water.load(o.water);
     for (const p of o.plants) {
-      if (!PLANTS[p.id]) continue;
+      if (!PLANTS[p.id] || this.plants.hold(p)) continue;
       this.plants.add(p.id, new THREE.Vector3(...p.pos), { normal: new THREE.Vector3(...p.n), surface: p.s, rot: p.r, scale: p.sc, grown: p.g, health: p.h, variant: p.v, bloom: p.b });
     }
     for (const a of o.animals) {

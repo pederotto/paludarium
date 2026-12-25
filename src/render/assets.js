@@ -5,12 +5,19 @@ import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { SLOTS, GROUND_SETS, groundFile } from '../content/ground.js';
+import { getFile, keepGood } from '../util/netfile.js';
 
 const loader = new THREE.TextureLoader();
 const base = new URL(`${import.meta.env.BASE_URL}assets/`, location.href);
 
+// A picture that did not come is asked for again, three times in all (the thing it covers is drawn without it meanwhile).
+function again(t, path, n) {
+  if (n >= 3) { console.warn('texture', path, 'did not load'); return; }
+  setTimeout(() => loader.load(new URL(path, base).href, (r) => { t.image = r.image; t.needsUpdate = true; }, undefined, () => again(t, path, n + 1)), 600 * n);
+}
+
 function load(path, { srgb = true, repeat = true } = {}) {
-  const t = loader.load(new URL(path, base).href);
+  const t = loader.load(new URL(path, base).href, undefined, undefined, () => again(t, path, 1));
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.anisotropy = 16;   // the floor is seen at a grazing angle; the renderer clamps to what the GPU allows
@@ -24,7 +31,8 @@ function loadData(path) {
   const t = new THREE.Texture();
   t.colorSpace = THREE.NoColorSpace; t.flipY = false; t.generateMipmaps = true; t.anisotropy = 4;
   t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
-  bitmapLoader.load(new URL(path, base).href, (bmp) => { t.image = bmp; t.needsUpdate = true; }, undefined, (e) => console.warn('texture', path, e));
+  const go = (n) => bitmapLoader.load(new URL(path, base).href, (bmp) => { t.image = bmp; t.needsUpdate = true; }, undefined, (e) => { if (n < 3) setTimeout(() => go(n + 1), 600 * n); else console.warn('texture', path, e); });
+  go(1);
   return t;
 }
 
@@ -37,9 +45,8 @@ export async function setGroundSet(set) {
   await Promise.all(SLOTS.map(async (slot, k) => {
     const file = groundWanted[k] = groundFile(set, slot);
     if (groundShown[k] === file || !TEX.ground[k]) return;
-    if (!groundImages.has(file)) groundImages.set(file, loader.loadAsync(new URL('ground/' + file, base).href).then((t) => t.image));
-    const img = await groundImages.get(file);
-    if (groundWanted[k] !== file || groundShown[k] === file) return;
+    const img = await keepGood(groundImages, file, () => loader.loadAsync(new URL('ground/' + file, base).href).then((t) => t.image)).catch(() => null);
+    if (!img || groundWanted[k] !== file || groundShown[k] === file) return;
     groundShown[k] = file;
     TEX.ground[k].image = img;
     TEX.ground[k].needsUpdate = true;
@@ -80,17 +87,19 @@ export const TEX = {
 
 // A binary file under assets/ as an ArrayBuffer, or null when it cannot be had (the caller draws without it).
 export async function loadBinary(path) {
-  try { const r = await fetch(new URL(path, base).href); return r.ok ? await r.arrayBuffer() : null; } catch { return null; }
+  try { return await getFile(new URL(path, base).href); } catch { return null; }
 }
 
 // glTF models (Poly Haven), loaded once and shared.
 // Meshes are meshopt-compressed and textures WebP (tools/compress-models.mjs): 3.1 MB instead of 5 MB to download.
 const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();
-export function loadModel(name) {
-  if (!cache.has(name)) cache.set(name, gltf.loadAsync(new URL(`models/${name}.glb`, base).href));
-  return cache.get(name);
-}
+const bytes = new Map();
+const fetchModel = (name) => keepGood(bytes, name, () => getFile(new URL(`models/${name}.glb`, base).href));
+export const loadModel = (name) => keepGood(cache, name, () => fetchModel(name).then((b) => gltf.parseAsync(b, '')).finally(() => bytes.delete(name)));
+// Asks for several models' files at once; loadModel then only has to unpack them, one after the other. (They used to be fetched one after the other as well:
+// a round trip to the server for every model of the title tank.)
+export function fetchModels(names) { for (const n of names) if (!cache.has(n)) fetchModel(n).catch(() => {}); }
 
 // Every mesh in a model as { name, geometry, material }, with the model's
 // node transforms baked in and converted from metres to centimetres.

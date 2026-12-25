@@ -12,6 +12,8 @@ import { Emitter } from '../engine/emitter.js';
 import { configureTank, TANK, SPEEDS, MINUTES_PER_SECOND } from '../sim/tank.js';
 import { TANKS, setCustomTank } from '../content/tanks.js';
 import { World } from '../sim/world.js';
+import { PIECES } from '../sim/decor.js';
+import { PLANTS } from '../sim/plants.js';
 import { WaterFX, FX } from '../render/waterfx.js';
 import { Mist } from '../render/mist.js';
 import { U } from '../render/uniforms.js';
@@ -104,16 +106,26 @@ export class Game {
     if (this._want !== id || S.screen.value !== 'title') return;
     this.rig.startOrbit(0.04);
     this.rig.view('hero', false);
+    this.background();
+  }
+
+  // The scanned rocks, logs and plants the title's tank does not use (PIECES and PLANTS `lazy`, 28 MB). background(): all of them, one at a time, once the title or a
+  // tank is up. need(): at once, those a tank about to be built uses: { pieces, plants } as lists, or everything when it is not said (a generated tank says its recipe's,
+  // a saved one what it holds). They used to start with the title's own files and share the line with them, and every game waited for all of them.
+  background() { const W = this.world; if (W) Promise.all([W.decor.preloadMore(), W.plants.preloadMore()]).catch(() => {}); }
+  async need({ pieces = Object.keys(PIECES), plants = Object.keys(PLANTS) } = {}) {
+    const W = this.world; if (!W) return;
+    await W.decor.fetchMissing(); await W.plants.fetchMissing();
+    await Promise.all([W.decor.need(pieces), W.plants.need(plants)]);
   }
 
   // Builds a tank of the given kind and fills it. `layout`: 'empty', 'starter'
   // (only the standard tank has one); `save`: a saved world object to load instead. `showcase`: it is the title
   // screen's tank (see restartTank).
-  async buildTank(id, { layout = 'empty', save = null, showcase = false } = {}) {
+  async buildTank(id, { layout = 'empty', save = null, showcase = false, needs = save ? { pieces: (save.pieces ?? []).map((p) => p.t), plants: (save.plants ?? []).map((p) => p.id) } : undefined } = {}) {
     const same = TANKS[id] ?? TANKS.standard;
-    // The lazy hardscape models (decor.preloadMore) load while the title screen is up; a real game's tank, a saved one or a preset
-    // placing them, is built only once they are in. (The title tank itself never waits for them.)
-    if (!showcase && this.world) await Promise.all([this.world.decor.ready, this.world.plants.ready]);
+    // A tank is built once the models it holds are in (a saved one's own, a preset's). (The title tank itself never waits for the lazy ones.)
+    if (!showcase && this.world) { await this.need(needs); }
     if (this.world && this.showcase && this.tankId === same.id && same.id !== 'custom') return this.restartTank(same, layout, save);
     this.unloadTank();
     // A saved custom tank brings its own size along (app/saves.js), whatever size was built last.
@@ -132,7 +144,7 @@ export class Game {
     const world = this.world = new World(this.worldRoot);
     window.paludarium = world;
     await world.init();
-    if (!showcase) await Promise.all([world.decor.ready, world.plants.ready]);
+    if (!showcase) await this.need(needs);
     this.fx = new WaterFX(this.renderer, world);
     world.fx = this.fx;
     world.water.fx = this.fx;

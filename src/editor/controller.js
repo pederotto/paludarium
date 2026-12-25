@@ -616,7 +616,7 @@ export class ToolController {
         const pos = hit.point.clone();
         if (floating) pos.y = W.water.surfaceAt(pos.x, pos.z, 0.2);
         const p = W.plants.add(id, pos, { normal: hit.normal, surface: hit.surface === 'wall' ? 'wall' : 'terrain' });
-        if (!p) { toast('Too many of this plant.', 'bad'); this.game.career?.refund('plant', id); } else {
+        if (!p) { toast(W.plants.arrived(id) ? 'Too many of this plant.' : 'Still loading models…', 'bad'); if (!W.plants.arrived(id)) this.game.need({ pieces: [], plants: [id] }); this.game.career?.refund('plant', id); } else {
           this.game.events.emit('placed', 'plant', id);
           if (this.mirrored(pos.x, 1.5)) this.mirrorPlant(id, p, floating);
         }
@@ -652,7 +652,7 @@ export class ToolController {
     const look = W.decor.look(type, Math.floor(Math.random() * 2 ** 31)), face = !!PIECES[type].face && !piece;
     const { variant, rot } = look;
     const p = W.decor.addPiece(type, hit.point.x, hit.point.z, { size, variant, rot, scale: look.scale, flip: look.flip, tint: look.tint, face, rest: onTop && !face });
-    if (!p) { toast('Still loading models…', 'bad'); this.game.career?.refund('piece', type); return; }
+    if (!p) { toast('Still loading models…', 'bad'); this.game.need({ pieces: [type], plants: [] }); this.game.career?.refund('piece', type); return; }
     if (this.mirrored(hit.point.x, 1)) this.mirrorPiece({ type, size, variant, rot, onTop, x: hit.point.x, z: hit.point.z, look });
     W.groundChanged();
     this.selectPiece(p);
@@ -716,7 +716,7 @@ export class ToolController {
   clickKit(hit) {
     const W = this.W, kit = kitById(this.sub.kit);
     if (!kit) return;
-    if (!kitReady(W, kit)) { toast('Still loading models…', 'bad'); return; }
+    if (!kitReady(W, kit)) { toast('Still loading models…', 'bad'); this.game.need({ pieces: kit.pieces.map((q) => q.type), plants: [] }); return; }
     const x = hit.point.x, z = hit.point.z;
     let mirror = this.mirrored(x, kitReach(kit) * kitScale(kit) * 0.35);
     const err = this.chargeKit(kit);

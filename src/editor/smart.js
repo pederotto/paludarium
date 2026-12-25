@@ -180,7 +180,7 @@ export class SmartPlacer {
       const look = W.decor.look(type, seed + i * 977);
       const face = !!def.face && !onPiece;
       const p = W.decor.addPiece(type, x, z, { size: L.size, variant: look.variant, rot: look.rot, scale: look.scale, flip: look.flip, tint: look.tint, face, rest: rest && !face });
-      if (!p) { T.game.career?.refund('piece', type); toast('Still loading models…', 'bad'); break; }
+      if (!p) { T.game.career?.refund('piece', type); toast('Still loading models…', 'bad'); T.game.need({ pieces: [type], plants: [] }); break; }
       made.push(p); refunds.push(type);
       if (T.mirrored(x, 1)) T.mirrorPiece({ type, size: L.size, variant: look.variant, rot: look.rot, onTop: rest, x, z, look });
       this.last = { kind: 'piece', id: type, x: p.mesh.position.x, z: p.mesh.position.z, size: L.size, piece: p, stackY, rest };
@@ -222,7 +222,7 @@ export class SmartPlacer {
     const pos = h.point.clone();
     if (floating) pos.y = W.water.surfaceAt(pos.x, pos.z, 0.2);
     const p = W.plants.add(id, pos, { normal: h.normal, surface: h.surface === 'wall' ? 'wall' : 'terrain' });
-    if (!p) { T.game.career?.refund('plant', id); return 'Too many of this plant.'; }
+    if (!p) { T.game.career?.refund('plant', id); if (W.plants.arrived(id)) return 'Too many of this plant.'; T.game.need({ pieces: [], plants: [id] }); return 'Still loading models…'; }
     T.game.events.emit('placed', 'plant', id);
     return p;
   }

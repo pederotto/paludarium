@@ -25,7 +25,7 @@ import * as THREE from 'three/webgpu';
 import { float, vec2, vec3, vec4, normalView, normalize, cameraViewMatrix, positionWorld, positionView, smoothstep, normalWorld, mix, texture, uv, modelScale, varying, normalMap, attribute } from 'three/tsl';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
-import { TEX, modelParts, loadBinary, setGroundSet } from '../render/assets.js';
+import { TEX, modelParts, loadBinary, setGroundSet, fetchModels } from '../render/assets.js';
 import { plantMaterial, hardscapeMaterial, mouldMix, wet, triplanar, blendWeights, noise3 } from '../render/shaders.js';
 import { U } from '../render/uniforms.js';
 import { MAT, NMAT, TANK } from './tank.js';
@@ -60,8 +60,8 @@ export const PIECES = {
   // Smooth river pebbles: a low patch that makes a gentle, textured slope out of the water (bumblebee toads, isopods).
   pebbles: { name: 'River pebbles', procedural: true, size: 14, stamp: true, moss: 0.05, slope: true },
   // Generated scans (Meshy, 2026-10-08; tools/meshy-piece.mjs, sources in art-src/drop/landscape/). Every GLB is a few hundred kB, so
-  // `lazy`: they load in the background after the title screen (preloadMore) and a game waits for them before it builds a tank
-  // (Game.buildTank). `size`: the largest side of a variant in cm; `per[model]`: { rel: that model's size relative to it, sink: the
+  // `lazy`: they load in the background once the title or a tank is up (preloadMore), and a tank that holds some asks for just those
+  // first (Game.need). `size`: the largest side of a variant in cm; `per[model]`: { rel: that model's size relative to it, sink: the
   // least share of its height (thickness for a `lie` piece) it is sunk, for scans that stand on a flat disc of the ground they were
   // made on: a stamp only raises the ground, so a disc sunk under the substrate stays out of sight }. Not stamped = animals walk under.
   mesa: {
@@ -552,6 +552,9 @@ export class Decor {
     this.occupancyVersion = 0;   // bumped whenever a piece is added, moved or removed (animals rebuild their occupancy grid)
     this.parts = {};        // type → [{ geometry, material }]
     this.ready = null;      // the lazy types' load (preloadMore)
+    this.missing = new Set();   // types with a model that did not arrive
+    this.loads = new Map();    // lazy type → its load
+    this.kept = [];             // saved pieces that cannot be shown for that reason: written back with the save (serialize)
     this.group = new THREE.Group();
     this.group.name = 'hardscape';
     scene.add(this.group);
@@ -604,7 +607,9 @@ export class Decor {
       const list = [];
       for (const name of def.model) {
         const per = def.per?.[name] ?? {};
-        for (const p of await modelParts(name)) {
+        let parts = [];
+        try { parts = await modelParts(name); } catch (e) { console.warn('piece model', name, e.message); this.missing.add(type); }      // (that shape is left out; asked for again before the next tank, fetchMissing)
+        for (const p of parts) {
           // Recentre each part: footprint centred on the origin, base at y = 0.
           const g = p.geometry;
           const bb = g.boundingBox;
@@ -623,6 +628,7 @@ export class Decor {
       this.parts[type] = list;
     };
     this.loadScanned = loadScanned;
+    fetchModels(Object.values(PIECES).flatMap((d) => (d.procedural || d.lazy ? [] : d.model)));
     for (const [type, def] of Object.entries(PIECES)) {
       if (def.procedural || def.lazy) continue;
       await loadScanned(type, def);
@@ -733,6 +739,7 @@ export class Decor {
     // Scanned shapes bent, sheared and rippled into new silhouettes.
     const derive = (type, count, seed, fn) => {
       const base = P[type][0], rr = R(seed);
+      if (!base) return;
       for (let i = 0; i < count; i++) {
         const o = fn(rr, i);
         P[type].push({ ...part(warp(base.geometry, o), base.make, base.name + 'x' + i), src: base.src });
@@ -765,11 +772,31 @@ export class Decor {
     this.ready = (async () => {
       for (const [type, def] of Object.entries(PIECES)) {
         if (!def.lazy) continue;
-        try { await this.loadScanned(type, def); } catch (e) { console.warn('piece models', type, e); }
+        await this.loadType(type);
         await pause();
       }
     })();
     return this.ready;
+  }
+
+  // One lazy type, once, whoever asks first (preloadMore in the background, need() for a waiting game).
+  loadType(type) {
+    if (!this.loads.has(type)) this.loads.set(type, this.loadScanned(type, PIECES[type]).catch((e) => { console.warn('piece models', type, e); this.missing.add(type); }));
+    return this.loads.get(type);
+  }
+
+  // These types now: a tank about to be built uses them. All their files are asked for at once. Types that are here, or are no lazy ones, cost nothing.
+  async need(types) {
+    const want = [...new Set(types)].filter((t) => PIECES[t]?.lazy && !this.parts[t]?.length);
+    fetchModels(want.filter((t) => !this.loads.has(t)).flatMap((t) => PIECES[t].model));
+    for (const t of want) await this.loadType(t);
+  }
+
+  // The models that did not arrive, once more (Game.buildTank, before a tank is built).
+  async fetchMissing() {
+    const again = [...this.missing]; this.missing.clear();
+    for (const type of again) this.loads.delete(type);
+    for (const type of again) try { await this.loadScanned(type, PIECES[type]); } catch (e) { console.warn('piece models', type, e); this.missing.add(type); }
   }
 
   // The indices worth drawing for general use (the scanned set-01 boulders are huge and flat).
@@ -1226,13 +1253,14 @@ export class Decor {
 
   serialize() {
     const f = (v) => +v.toFixed(4);
-    return this.pieces.map((p) => ({ t: p.type, v: p.variant, c: p.tint || undefined, p: p.mesh.position.toArray().map(f), q: p.mesh.quaternion.toArray().map(f), s: p.mesh.scale.toArray().map((v) => +v.toPrecision(6)) }));
+    return this.pieces.map((p) => ({ t: p.type, v: p.variant, c: p.tint || undefined, p: p.mesh.position.toArray().map(f), q: p.mesh.quaternion.toArray().map(f), s: p.mesh.scale.toArray().map((v) => +v.toPrecision(6)) })).concat(this.kept);
   }
 
   // Re-creates pieces from a save (and stamps them again).
   restore(list) {
     for (const o of list) {
-      if (!PIECES[o.t] || !this.parts[o.t]?.length) continue;
+      if (!PIECES[o.t]) continue;
+      if (!this.parts[o.t]?.length) { this.kept.push(o); continue; }      // (its model did not load: it used to be dropped here, and the next autosave made that final)
       let piece;
       if (o.q) {
         piece = this.placePiece(o.t, o.v, new THREE.Vector3(...o.p), new THREE.Quaternion(...o.q), new THREE.Vector3(...o.s), o.c ?? 0);
@@ -1245,7 +1273,7 @@ export class Decor {
   clear() {
     this.occupancyVersion++;
     for (const p of [...this.pieces]) this.group.remove(p.mesh);
-    this.pieces = [];
+    this.pieces = []; this.kept = [];
     this.world.terrain.compose([]);
   }
 }

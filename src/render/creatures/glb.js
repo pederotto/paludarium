@@ -18,6 +18,7 @@ import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getFile } from '../../util/netfile.js';
 
 // The vertex attributes a creature model keeps (everything else in the file is dropped): the bake's rig, skin binding (two and four
 // bones a vertex) and muscle binding. tests/glb-keep.test.mjs checks every attribute the bakes write is here.
@@ -27,7 +28,7 @@ const base = new URL(`${import.meta.env.BASE_URL}assets/creatures/`, location.hr
 let manifestPromise = null;
 
 export function loadManifest() {
-  manifestPromise ??= fetch(new URL('manifest.json', base)).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  manifestPromise ??= getFile(new URL('manifest.json', base).href).then((b) => JSON.parse(new TextDecoder().decode(b))).catch(() => { manifestPromise = null; return {}; });
   return manifestPromise;
 }
 
@@ -41,7 +42,7 @@ const matIdFor = (name = '') => (/(^|[^a-z])eye/i.test(name) ? 1 : /fin|gill|win
 // per-vertex material id in `matId` (temporary, moved into rig.w by addRig).
 async function geometryFrom(url, { rotY = 0, scale = 1, keep = [] } = {}) {
   const KEPT = keep.length ? [...KEEP, ...keep] : KEEP;
-  const gltf = await loader.loadAsync(url);
+  const gltf = await loader.parseAsync(await getFile(url), '');
   gltf.scene.updateMatrixWorld(true);
   const parts = [];
   let body = null;
@@ -141,8 +142,7 @@ export async function loadCreatureGLB(id, meta) {
   try {
     const opt = { rotY: meta.rotY ?? 0, scale: meta.scale ?? 1 };
     const rigOpt = { legs: !!meta.legs, xFrac: meta.xFrac, yFrac: meta.yFrac, rigLeg: meta.rigLeg ?? 8 };
-    const hi = await geometryFrom(new URL(meta.file, base).href, opt);
-    const lo = meta.lo ? await geometryFrom(new URL(meta.lo, base).href, opt) : hi;
+    const [hi, lo0] = await Promise.all([geometryFrom(new URL(meta.file, base).href, opt), meta.lo ? geometryFrom(new URL(meta.lo, base).href, opt) : null]), lo = lo0 ?? hi;      // (both files at once)
     addRig(hi.geo, rigOpt);
     if (lo !== hi) addRig(lo.geo, rigOpt);
     if (meta.skeleton && hi.geo.attributes.skin) hi.geo.userData.skeleton = meta.skeleton;   // (skinned near the camera: skin.js)

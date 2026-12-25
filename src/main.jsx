@@ -19,6 +19,7 @@ import { tickTimelapse } from './app/timelapse.js';
 import * as Kids from './app/kids.js';
 import * as Modes from './app/modes-runtime.js';
 import * as Veil from './ui/Veil.jsx';
+import { NET } from './util/netfile.js';
 
 const q = new URLSearchParams(location.search);
 mark('main');
@@ -62,7 +63,14 @@ mq.addEventListener('change', (e) => { S.compact.value = e.matches; S.right.valu
 // The title screen shows the starter tank slowly turning behind the menu.
 mark('showcase-start');
 Veil.setStage('Loading models and textures…');
-await game.loadTank('standard', { layout: 'starter', showcase: true });
+try {
+  await game.loadTank('standard', { layout: 'starter', showcase: true });
+  // (a few models missing: the tank stands without them and they are asked for again later; most of them missing: there is no game to show)
+  if (NET.lost.length > 0.3 * NET.started) throw new Error(`${NET.lost.length} of ${NET.started} files did not arrive`);
+} catch (e) {
+  Veil.fail(e, 'The game could not load its files.');
+  throw e;
+}
 mark('showcase-end');
 Veil.setStage('Drawing the tank');
 ctx.tools = window.__tools = new ToolController(game);
@@ -70,12 +78,19 @@ const director = ctx.director = window.__director = new Director(game);
 game.rig.startOrbit(0.04);
 game.rig.view('hero', false);
 
+let told = 0;      // files known lost when the player was last told
 async function busy(text, fn) {
   mark('start');
   S.busy.value = { text };
   const release = Veil.hold(text);
   await new Promise((r) => setTimeout(r, 30));
-  try { await fn(); await game.settle(); } catch (e) { console.error(e); toast('Could not start: ' + (e?.message ?? e), 'bad'); } finally { S.busy.value = null; release(); mark('started'); }
+  try { await fn(); await game.settle(); } catch (e) {
+    console.error(e);
+    // (the old tank is gone and no new one came: nothing to go back to)
+    if (releaseTank) Veil.fail(e, 'The tank could not be built.'); else toast('Could not start: ' + (e?.message ?? e), 'bad');
+  } finally { S.busy.value = null; release(); mark('started'); }
+  game.background();                                                     // (the models this tank did not need)
+  if (NET.lost.length > told) { const n = NET.lost.length - told; told = NET.lost.length; toast(`${n} file${n > 1 ? 's' : ''} did not load, so something may be missing. Nothing in your saved tank is lost: it comes back when the files load.`, 'bad'); }
 }
 
 ctx.start = {
@@ -122,3 +137,4 @@ await game.settle();
 releaseBoot();
 await Veil.lifted();
 mark('veil');
+game.background();

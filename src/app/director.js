@@ -27,6 +27,9 @@ import { MODES } from './modes.js';
 
 const SLOT = 'slot1';
 
+// (an empty tank, or the starter's: no scanned rocks or plants to wait for, Game.need)
+const NONE = { pieces: [], plants: [] };
+
 export class Director {
   constructor(game) {
     this.game = game;
@@ -89,7 +92,7 @@ export class Director {
     S.tankTitle.value = null;
     const career = new Career({ mode: 'career' });
     this.attach(career);
-    await this.game.loadTank(START_TANK, { layout: 'empty' });
+    await this.game.loadTank(START_TANK, { layout: 'empty', needs: NONE });
     this.syncGear();
     this.commissions.accept(FIRST_COMMISSION, this.game.world);
     this.tutorial.step = 0; this.tutorial.finished = false;
@@ -102,15 +105,15 @@ export class Director {
     const career = new Career({ mode: 'sandbox' });
     this.attach(career);
     if (kind === 'preset' && preset) {
-      const world = await this.game.loadTank(tank, { layout: 'empty' });
       const gen = await loadGenerator();
       if (!gen) throw new Error('The terrarium generator is not available yet.');
+      const world = await this.game.loadTank(tank, { layout: 'empty', needs: gen.modelsFor(preset.id) });
       const made = gen.generateTerrarium(world, { preset: preset.id, seed: preset.seed, tier: tank });
       S.tankTitle.value = made?.name ?? null;
       world.log(`Welcome! ${gen.describePreset?.(preset.id, preset.seed) ?? 'A generated terrarium'}. Everything is unlocked in sandbox mode.`);
     } else {
       S.tankTitle.value = null;
-      await this.game.loadTank(tank, { layout: kind === 'starter' && tank === 'standard' ? 'starter' : 'empty' });
+      await this.game.loadTank(tank, { layout: kind === 'starter' && tank === 'standard' ? 'starter' : 'empty', needs: NONE });
     }
     this.syncGear();
     this.tutorial.finished = true;
@@ -229,9 +232,9 @@ export class Director {
 
   async buildTank(tier, preset = null) {
     await this.archiveCurrent();
-    const world = await this.game.loadTank(tier, { layout: 'empty' });
+    const gen = preset ? await loadGenerator() : null;
+    const world = await this.game.loadTank(tier, { layout: 'empty', needs: gen ? gen.modelsFor(preset.id) : NONE });
     if (preset) {
-      const gen = await loadGenerator();
       if (gen) S.tankTitle.value = gen.generateTerrarium(world, { preset: preset.id, seed: preset.seed, tier })?.name ?? null;
     } else S.tankTitle.value = null;
     if (tier === 'grand') this.career.stat('grandBuilt');

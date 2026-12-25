@@ -1431,6 +1431,14 @@ function settleAndPrune(g) {
 // Fills `world` with a generated terrarium. `world` is a fresh world of the
 // tank size you want (game.loadTank(tier, { layout: 'empty' })).
 // Returns a report: { preset, seed, tier, name, biotope, litres, falls, pools, plants, animals, pieces, warnings, ... }.
+// The scanned rocks and logs a preset can ask for (Gen.remap), for Game.need: { pieces }. Every outcome of its recipe, not one seed's.
+export function modelsFor(preset) {
+  const H = PRESETS[preset]?.hardscape, t = new Set();
+  if (H?.stone) for (let s = 1; s <= 60; s++) t.add(STONES[H.stone](s)[0]);
+  if (H?.wood) { t.add('branch'); for (const a of [true, false]) for (const b of [true, false]) { const q = [a, b]; t.add(WOODS[H.wood]({ chance: () => q.shift() ?? false })); } }
+  return { pieces: [...t] };
+}
+
 export function generateTerrarium(world, { preset, seed = 1, tier } = {}) {
   tier = tier ?? TANK.id;
   // A custom-size tank (sandbox) suits every preset except the sealed jar.
