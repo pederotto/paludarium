@@ -14,7 +14,7 @@ import { positionGeometry, specularColor, specularColorBlended, specularF90 } fr
 import { U, SOIL } from './uniforms.js';
 import { AIR } from './airflow.js';
 import { BEND_MAX, V50, ATANH_HALF } from '../util/plantbend.js';
-import { causticLight, surfaceHeight, FX, tankUV } from './waterfx.js';
+import { surfaceHeight, FX, tankUV } from './waterfx.js';
 import { TANK } from '../sim/tank.js';
 
 export { U, noise3 };
@@ -28,41 +28,32 @@ export function setFoliageMRT(m, on) {
   m.needsUpdate = true;
 }
 
-// Anything under water. Two things happen to the light:
-//  - on the way down from the lamp, water soaks up red first, so deep
-//    things turn teal-green and darker;
-//  - on the way to your eye it is absorbed again and the water scatters
-//    its own faint colour into the view (Beer–Lambert along the view ray,
-//    up to where the ray leaves the water: the surface or the glass). This
-//    is what makes a tank look full of water rather than of air, and it is
-//    thicker when the water is green with algae or cloudy.
-// The caustics play over everything below the surface. Returns
+// Anything under water. Three things happen to the light (the numbers: util/wateroptics.js, set from the tank's own water):
+//  - on the way down from the lamp the water takes some of it, colour by colour: clear water next to nothing over a tank's depth, water
+//    stained by wood and leaves nearly all the blue, so it goes amber and then brown;
+//  - on the way to your eye it takes the same again, and what floats in it scatters a little lamplight into the view (Beer–Lambert along
+//    the view ray, up to where the ray leaves the water: the surface or the glass);
+//  - at the glass or the surface the light fans out (a ray cone opens by n² = 1.77 on leaving water) and part of it is mirrored back down,
+//    so a thing looks darker under water than out of it: 0.54 r / (1 - 0.48 r) for a matt thing of reflectance r (Lee et al. 1998).
+// (The caustics are part of the lamp's own light: render/lamp.js.) Returns
 // [color, emissive] for a base colour at world position pw; `surf` is the
 // height of the water surface above this point. `edge` (cm, optional): the
 // waterline as a sharp line of that half-width instead of a soft band
 // (animals: the line where the drawn surface cuts the body, see waterAt).
-export function wet(base, pw = positionWorld, surf = U.waterLevel, k = 1, fogK = 1, edge = null) {
+export function wet(base, pw = positionWorld, surf = U.waterLevel, edge = null) {
   const depth = surf.sub(pw.y);
   const under = edge ? smoothstep(edge.negate(), edge, depth) : smoothstep(-0.2, 0.4, depth);
   const d = max(depth, 0);
-  // (Stronger than pure water, as in a planted tank with tannins and fine
-  // suspended matter; it keeps the sand from glaring under the LED.)
-  const down = exp(vec3(0.075, 0.032, 0.024).mul(d).add(0.25).mul(U.turbidity.add(1)).mul(k).negate());
   const toEye = normalize(cameraPosition.sub(pw));
   const tSurf = toEye.y.greaterThan(0.01).select(d.div(max(toEye.y, 0.01)), float(1e4));
   const tFront = toEye.z.greaterThan(0.01).select(U.tankHalf.y.sub(pw.z).div(max(toEye.z, 0.01)), float(1e4));
   const tSide = U.tankHalf.x.sub(pw.x.mul(sign(toEye.x))).div(max(abs(toEye.x), 0.01));
   const path = clamp(min(tSurf, min(tFront, tSide)), 0, 250);
-  const sigma = vec3(0.022, 0.011, 0.0095).mul(U.turbidity.mul(3).add(1)).mul(k);
-  const T = exp(sigma.mul(path).negate());
-  const fog = U.tint.mul(U.daylight.mul(0.16).add(0.015)).mul(exp(d.mul(-0.02)));
-  const color = mix(base, base.mul(down).mul(T), under);
-  const c = causticLight(pw);
-  // Only the focused light above the average shows as lines; peaks can be
-  // 20× the average, so they're compressed to keep the sand from glaring.
-  const lines = clamp(c.sub(0.9), vec3(0), vec3(2.5)).mul(0.28);
-  const emissive = color.mul(lines).mul(U.daylight).mul(U.caustics).add(fog.mul(float(1).sub(T)).mul(fogK)).mul(under);
-  return [color, emissive];
+  const down = exp(U.waterDown.mul(d).negate()), T = exp(U.waterSee.mul(path).negate());
+  const seen = base.mul(0.54).div(vec3(1).sub(clamp(base, 0, 1).mul(0.48)));
+  const color = mix(base, seen.mul(down).mul(T), under);
+  const fog = U.waterGlow.mul(U.daylight.mul(0.98).add(0.02)).mul(exp(U.waterDown.mul(d).mul(-0.7))).mul(float(1).sub(T));
+  return [color, fog.mul(under)];
 }
 
 // The water's surface over world point pw as it is drawn: the main pool's level moved by its ripples and small waves
@@ -73,16 +64,17 @@ export function waterAt(pw = positionWorld) {
   return max(U.waterLevel.add(surfaceHeight(pw.xz)), FX.terrainH.sample(tankUV(pw.xz)).g);
 }
 
-// Per-material texture tint and tiling (1 / centimetres per tile). Same order
-// as MATERIALS in config.js.
+// Per-material texture tint and tiling (1 / centimetres per tile), and the height (cm) from its deepest gap to its highest stone (the pictures'
+// alpha, tools/ground/build.mjs). Same order as MATERIALS in config.js.
 const GROUND = [
-  { tint: [0.8, 0.78, 0.74], scale: 1 / 20 },  // soil (Poly Haven forest_ground_04)
-  { tint: [0.62, 0.58, 0.5], scale: 1 / 12 },  // sand (clean_pebbles)
-  { tint: [0.95, 0.95, 0.95], scale: 1 / 11 }, // gravel (SeedThree)
-  { tint: [0.95, 0.95, 0.92], scale: 1 / 22 }, // rock (mossy_rock)
-  { tint: [0.6, 0.82, 0.48], scale: 1 / 9 },   // moss (SeedThree grass, tinted)
-  { tint: [0.85, 0.85, 0.85], scale: 1 / 26 }, // dark stone (lichen_rock)
+  { tint: [0.8, 0.78, 0.74], scale: 1 / 20, relief: 0.16 },  // soil
+  { tint: [0.8, 0.8, 0.8], scale: 1 / 6, relief: 0.045 },    // sand, grains at true size
+  { tint: [0.95, 0.95, 0.95], scale: 1 / 11, relief: 0.2 },  // gravel
+  { tint: [0.95, 0.95, 0.92], scale: 1 / 22, relief: 0.1 },  // rock
+  { tint: [0.6, 0.82, 0.48], scale: 1 / 9, relief: 0 },      // moss (its own relief below)
+  { tint: [0.85, 0.85, 0.85], scale: 1 / 26, relief: 0.1 },  // dark stone
 ];
+const PARITY = [1, -1, 0.6, -0.8, 1, -0.6];     // which way the slow lumps push each ground at a border
 
 // Triplanar sample: project along x, y and z and blend by the normal, so
 // steep banks and the vertical wall aren't smeared.
@@ -96,15 +88,12 @@ const blendWeights = () => {
   return nb.div(nb.x.add(nb.y).add(nb.z));
 };
 
-// Substrate / background: six textures blended by per-vertex weights
-// (painted with the brush).
-export function substrateMaterial({ perVertexWater = false } = {}) {
+// Substrate / background: six textures blended by the weights painted with the brush (`weights`: Field.weightMaps, sim/terrain.js: two
+// textures over the field's plane, the floor's x and z or the wall's x and y).
+export function substrateMaterial({ perVertexWater = false, weights } = {}) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.92, metalness: 0 });
   const pw = positionWorld;
   const bf = blendWeights();
-  const w0 = attribute('w0', 'vec3'), w1 = attribute('w1', 'vec3');
-  const ws = [w0.x, w0.y, w0.z, w1.x, w1.y, w1.z];
-  let base = vec3(0);
   // (2026-10-04) The floor's soil and moss. The soil photo repeated every 20 cm across the land as one print: a second read,
   // turned and scaled, is blended in by a slow noise, and the tone drifts with it. The moss was a lawn-grass photo tinted
   // yellow-green, a repeating speckle close up and a flat green from across the room: now cushions of moss (a 2 cm noise:
@@ -112,41 +101,76 @@ export function substrateMaterial({ perVertexWater = false } = {}) {
   // fine fuzz on them, and the soil showing between cushions where the moss is thin.
   // The cushions are the lumps of a noise, shaded a little darker along its zero lines (the crevices between them), its
   // lattice warped by the slow noise so its 19 cm period does not show.
-  const slow = perVertexWater ? noise3(pw.mul(0.06)) : null;
-  const cn = perVertexWater ? noise3(pw.mul(0.42).add(vec3(slow, slow.mul(-0.7), slow.mul(0.9)).mul(2.2))) : null;
-  const cushion = perVertexWater ? cn.mul(0.5).add(0.5).mul(smoothstep(0.0, 0.14, abs(cn)).mul(0.3).add(0.7)) : null;
-  let soilC = null, mossH = null;
-  GROUND.forEach((g, k) => {
-    let c = perVertexWater && k === 4 ? null : triplanar(TEX.ground[k], g.scale, pw, bf).mul(vec3(...g.tint));
-    if (perVertexWater && k === 0) {
-      const q = pw.xz.mul(0.8).add(pw.mul(vec3(1, 0, -1)).zx.mul(0.6)).mul(g.scale * 0.71).add(0.37);   // turned 37 degrees
-      const turned = texture(TEX.ground[0], q).rgb.mul(vec3(...g.tint));
-      c = mix(c, turned, smoothstep(-0.2, 0.2, slow).mul(bf.y)).mul(slow.mul(0.3).add(1));
-      soilC = c;
-    }
-    if (perVertexWater && k === 4) {
-      // Fine fuzz: the grass photo at 2 cm, and tufts of a few millimetres (a fine noise on the same warped lattice).
-      const fuzz = mix(float(1), dot(triplanar(TEX.ground[4], 1 / 2.2, pw, bf), vec3(0.3, 0.59, 0.11)).div(0.12), 0.75);
-      const tuft = noise3(pw.mul(1.9).add(vec3(slow.mul(3.1), cn.mul(0.6), slow.mul(-2.3)))).mul(0.5).add(0.5);
-      const hue = mix(mix(vec3(0.03, 0.08, 0.014), vec3(0.085, 0.165, 0.028), smoothstep(-0.45, 0.45, slow)), vec3(0.09, 0.08, 0.034), smoothstep(0.35, 0.75, slow).mul(0.55));
-      const moss = hue.mul(cushion.mul(0.65).add(0.45)).mul(tuft.mul(0.6).add(0.7)).mul(fuzz);
-      mossH = cushion.mul(0.35).add(tuft.mul(0.07)).mul(ws[4]);   // cm of relief, for the normal below
-      c = mix(soilC.mul(0.75), moss, smoothstep(-0.05, 0.2, cushion.mul(0.5).add(slow).add(0.35)));
-    }
-    // (2026-10-03) The dark stone's lichen scan is pale specks on brown: the specks are pressed down (a power curve keeps the
-    // dark rock and lowers the bright flecks), so a wall of it reads as weathered stone rather than a camouflage print.
-    if (k === 5) c = pow(c, vec3(1.45)).mul(1.35);
-    base = base.add(c.mul(ws[k]));
-  });
+  const slow = noise3(pw.mul(0.06));
+  const cn = noise3(pw.mul(0.42).add(vec3(slow, slow.mul(-0.7), slow.mul(0.9)).mul(2.2)));
+  // The weights here, looked up a few millimetres to the side by the same two noises: borders wander instead of following the grid.
+  const place = uniform(weights.place), wander = vec2(cn, noise3(pw.mul(0.9).add(5.3))).mul(0.55);
+  const wuv = (perVertexWater ? pw.xz : pw.xy).add(wander).sub(place.xy).mul(place.zw);
+  const w0 = texture(weights.tex[0], wuv), w1 = texture(weights.tex[1], wuv), ws = [w0.x, w0.y, w0.z, w1.x, w1.y, w1.z].map((w) => w.toVar());
+  // Only the grounds that are here are read, and only from the sides this slope shows (25 Dec 2026: six pictures from three sides each, 18
+  // reads a pixel, though nearly every pixel has one or two grounds and one or two sides). Reads inside a branch need their slopes given.
+  // Returns the colour and the relief's height (cm).
+  const ground = Fn(() => {
+    const px = pw.dFdx().toVar(), py = pw.dFdy().toVar(), side = max(bf.sub(0.04), 0).toVar();
+    side.divAssign(side.x.add(side.y).add(side.z));
+    const read = (tex, s) => {
+      const c = vec4(0).toVar();
+      for (const [ax, w] of [['yz', side.x], ['zx', side.y], ['xy', side.z]]) If(w.greaterThan(0), () => { c.addAssign(texture(tex, pw[ax].mul(s)).grad(px[ax].mul(s), py[ax].mul(s)).mul(w)); });
+      return c;
+    };
+    const cushion = perVertexWater ? cn.mul(0.5).add(0.5).mul(smoothstep(0.0, 0.14, abs(cn)).mul(0.3).add(0.7)).toVar() : null;
+    const colors = [], heights = [];
+    GROUND.forEach((g, k) => {
+      const c = vec3(0).toVar(), h = float(0.5).toVar(), floorMoss = perVertexWater && k === 4;
+      const here = (perVertexWater && k === 0 ? ws[0].add(ws[4]) : ws[k]).greaterThan(0.004);
+      if (!floorMoss) If(here, () => {
+        const r = read(TEX.ground[k], g.scale);
+        c.assign(r.rgb.mul(vec3(...g.tint)));
+        h.assign(k === 4 ? 0.6 : clamp(r.a.sub(0.25).div(0.75), 0, 1));
+        if (perVertexWater && k === 0) {
+          const s = g.scale * 0.71, turn = (v) => v.xz.mul(0.8).add(v.mul(vec3(1, 0, -1)).zx.mul(0.6)).mul(s);   // turned 37 degrees
+          const turned = texture(TEX.ground[0], turn(pw).add(0.37)).grad(turn(px), turn(py)).rgb.mul(vec3(...g.tint));
+          c.assign(mix(c, turned, smoothstep(-0.2, 0.2, slow).mul(side.y)).mul(slow.mul(0.3).add(1)));
+        }
+        // Sand is never one even tone: it is sorted by the water into paler and stained drifts, with fine dark bits in the hollows between.
+        if (k === 1) c.mulAssign(slow.mul(0.16).add(cn.mul(0.12)).add(0.96).mul(mix(vec3(1), vec3(0.94, 0.86, 0.74), smoothstep(-0.1, 0.6, slow.sub(cn.mul(0.5))))));
+        // (2026-10-03) The dark stone's lichen scan is pale specks on brown: the specks are pressed down (a power curve keeps the
+        // dark rock and lowers the bright flecks), so a wall of it reads as weathered stone rather than a camouflage print.
+        if (k === 5) c.assign(pow(c, vec3(1.45)).mul(1.35));
+      });
+      else If(here, () => {
+        // Fine fuzz: the grass photo at 2 cm, and tufts of a few millimetres (a fine noise on the same warped lattice).
+        const fuzz = mix(float(1), dot(read(TEX.ground[4], 1 / 2.2).rgb, vec3(0.3, 0.59, 0.11)).div(0.12), 0.75);
+        const tuft = noise3(pw.mul(1.9).add(vec3(slow.mul(3.1), cn.mul(0.6), slow.mul(-2.3)))).mul(0.5).add(0.5).toVar();
+        const hue = mix(mix(vec3(0.03, 0.08, 0.014), vec3(0.085, 0.165, 0.028), smoothstep(-0.45, 0.45, slow)), vec3(0.09, 0.08, 0.034), smoothstep(0.35, 0.75, slow).mul(0.55));
+        const moss = hue.mul(cushion.mul(0.65).add(0.45)).mul(tuft.mul(0.6).add(0.7)).mul(fuzz);
+        h.assign(cushion.mul(0.8).add(tuft.mul(0.2)));
+        c.assign(mix(colors[0].mul(0.75), moss, smoothstep(-0.05, 0.2, cushion.mul(0.5).add(slow).add(0.35))));
+      });
+      colors.push(c); heights.push(h);
+    });
+    // Where two grounds meet (25 Dec 2026): blended plainly every border was a soft smear. The higher one wins instead: sand fills the gaps
+    // between stones first, soil keeps its crumbs, and a noise of a few centimetres breaks the border up.
+    const near = ws.map((w) => smoothstep(0.0, 0.12, w).toVar());
+    const score = ws.map((w, k) => w.add(heights[k].sub(0.5).mul(0.55).add(cn.mul(0.3 * PARITY[k])).mul(near[k])).toVar());
+    const best = score.reduce((a, b) => max(a, b)).sub(0.16).toVar();
+    const share = score.map((q, k) => max(q.sub(best), 0).mul(near[k]).toVar()), sum = share.reduce((a, b) => a.add(b)).add(1e-4).toVar();
+    let col = vec3(0), high = float(0);
+    GROUND.forEach((g, k) => { const f = share[k].div(sum); col = col.add(colors[k].mul(f)); high = high.add(heights[k].mul(f).mul(perVertexWater && k === 4 ? 0.4 : g.relief)); });
+    // (Relief finer than two pixels is a flicker of stripes, not a shape: it fades out as a pixel grows from a third of a millimetre to one.)
+    return vec4(col, high.mul(smoothstep(0.1, 0.035, max(px.length(), py.length()))));
+  })().toVar();
+  let base = ground.rgb;
+  const reliefH = ground.a;
   // Rock (mossy rock, dark stone): large-scale variation in tone and warmth, so a big wall of one texture is not one even
   // tile; close up a stretched scan blurs, so the stone gets detail of its own: fine grain and branching cracks (the zero lines
   // of a warped noise), dark in the crack with a pale lip beside it; and the relief of a rock normal map (below). Skipped on the
   // Low preset (U.surfaceDetail: a branch on a uniform, so the texture reads are not made and no shader is rebuilt).
-  const rockW = clamp(ws[3].add(ws[5]), 0, 1);
+  const rockW = clamp(ws[3].add(ws[5]), 0, 1).toVar();
   const plain = base;
   base = Fn(() => {
     const out = plain.toVar();
-    If(U.surfaceDetail.greaterThan(0.5), () => {
+    If(U.surfaceDetail.greaterThan(0.5).and(rockW.greaterThan(0.01)), () => {
       const macroN = noise3(pw.mul(0.045)), macro = macroN.mul(0.5).add(0.5), warm = smoothstep(-0.6, 0.6, macroN.mul(-1.3).add(0.15));
       const rockTone = plain.mul(macro.mul(0.55).add(0.72)).mul(mix(vec3(0.92, 0.97, 1.04), vec3(1.08, 0.98, 0.88), warm));
       const grain = noise3(pw.mul(2.4)).mul(0.5).add(0.5);
@@ -196,16 +220,19 @@ export function substrateMaterial({ perVertexWater = false } = {}) {
   // divided by it, so with the branch off (the Low preset) the sum was never set and the whole wall and floor drew near black.
   m.normalNode = Fn(() => {
     const nOut = normalView.toVar();
-    if (mossH) {
-      // The moss's cushions and tufts in relief: a bump from the screen-space slope of their height (Mikkelsen 2010), no
-      // extra reads. Worked out before the branch below (slopes need every pixel of the quad).
+    {
+      // Grains, stones, crumbs of soil and cushions of moss in relief: a bump from the screen-space slope of their height (Mikkelsen
+      // 2010), no extra reads. Worked out before the branch below (slopes need every pixel of the quad).
       const pv = positionView, sx = pv.dFdx(), sy = pv.dFdy(), r1 = cross(sy, normalView), r2 = cross(normalView, sx);
-      const det = dot(sx, r1), grad = r1.mul(mossH.dFdx()).add(r2.mul(mossH.dFdy())).mul(sign(det));
+      const det = dot(sx, r1), grad = r1.mul(reliefH.dFdx()).add(r2.mul(reliefH.dFdy())).mul(sign(det));
       nOut.assign(normalize(normalView.mul(abs(det)).sub(grad)));
     }
     const nBase = nOut.toVar();
-    If(U.surfaceDetail.greaterThan(0.5), () => {
-      const nd = triplanar(TEX.rockNormal, 1 / 16, pw, blendWeights()).mul(2).sub(vec3(1, 1, 2));
+    const qx = pw.dFdx().toVar(), qy = pw.dFdy().toVar(), side = max(blendWeights().sub(0.04), 0).toVar();
+    side.divAssign(side.x.add(side.y).add(side.z));
+    If(U.surfaceDetail.greaterThan(0.5).and(rockW.greaterThan(0.01)), () => {
+      const nd = vec3(-1, -1, -2).toVar();
+      for (const [ax, w] of [['yz', side.x], ['zx', side.y], ['xy', side.z]]) If(w.greaterThan(0), () => { nd.addAssign(texture(TEX.rockNormal, pw[ax].div(16)).grad(qx[ax].div(16), qy[ax].div(16)).rgb.mul(w.mul(2))); });
       nOut.assign(normalize(nBase.add(cameraViewMatrix.mul(vec4(nd, 0)).xyz.mul(rockW.mul(1.1)))));
     });
     return nOut;
@@ -271,9 +298,7 @@ export function hardscapeMaterial(src, { moss = 0.6, mossScale = 1 / 9, tint = n
 // plants sway more.
 //
 // Look: matte leaves (no sheen), natural saturated greens, a gentle back-lit
-// glow where light shines through the leaf (faces turned away from the lamp),
-// and a gentler water absorption than the sand gets (U.plantWater), so a
-// submerged leaf stays green instead of washing out to teal-white. Every
+// glow where light shines through the leaf (faces turned away from the lamp). Every
 // emissive term is multiplied by the leaf's own colour (vertex x instance x
 // texture) so nothing glows white.
 // `leafVeins`: the geometry carries leaf coordinates (render/geo.js Builder: u across -1 … 1, v base 0 … tip 1; v < 0 is not a leaf), and
@@ -437,7 +462,7 @@ export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map
       if (leafRelief) spec = spec.mul(texture(leafRelief, vec2(L.x.mul(0.5).add(0.5), saturate(L.y))).z);
     }
   }
-  const [color, emissive] = wet(base, positionWorld, U.waterLevel, U.plantWater, U.plantWater.mul(0.5));
+  const [color, emissive] = wet(base);
   m.colorNode = color;
   // Caustic light and the water's own scatter in `emissive` were computed on a white base: the caustic part must
   // carry the leaf colour, the scatter is cut down (the leaf is not a mirror of the water).

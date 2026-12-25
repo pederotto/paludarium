@@ -275,10 +275,12 @@ export const filterEff = (E) => (!E.filter ? 0 : E.filterFlow?.kind === (E.filte
 export const plenumBio = (E) => (E.filter && FILTERS[E.filterKind]?.mount === 'bed' ? 0 : E.drainage >= 1 ? 0.3 * (E.plenum ? Math.max(0.25, Math.min(1, E.plenum.filled * 1.3)) : 1) : E.drainage > 0 ? 0.1 : 0);
 
 // The water you fill and change with: it sets the hardness (GH, °dH) and pH the tank drifts back to.
+// tannin: how stained it is, the absorption at 440 nm per metre (the Rio Negro: 1.9 … 20; util/wateroptics.js). None unless given.
 export const WATER_SOURCES = {
   tap: { name: 'Tap water', ph: 7.5, gh: 10, blurb: 'Moderately hard, slightly alkaline: fine for most fish, shrimp and newts.' },
   soft: { name: 'Rain or RO water', ph: 6.6, gh: 1, blurb: 'Soft and slightly acid, like a rainforest stream. Shrimp molt badly in it.' },
   remin: { name: 'RO water, remineralised', ph: 7.1, gh: 6, blurb: 'Soft water with the minerals shrimp need added back: GH about 6.' },
+  peat: { name: 'Rain or RO water over peat', ph: 6.0, gh: 1, tannin: 8, blurb: 'Soft, acid and stained the colour of tea, like a rainforest blackwater. For tetras and corydoras; shrimp and snails do badly in it.' },
   hard: { name: 'Hard lake water', ph: 8.2, gh: 14, blurb: 'Hard and alkaline, like the rift lakes of Sulawesi: for panther crabs.' },
 };
 export const sourceOf = (E) => WATER_SOURCES[E.waterSource] ?? WATER_SOURCES.tap;

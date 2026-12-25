@@ -175,7 +175,7 @@ export class Plumbing {
     this.fflow = uniform(0);     // 0 … 1: the filter's pump running, less what clogging takes
     const jm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
     const ja = attribute('along', 'vec3');
-    jm.colorNode = vec3(0.5, 0.82, 0.95);
+    jm.colorNode = U.tint.mul(1.45);         // (the water's own colour: util/wateroptics.js)
     // A pump's jet is turbulent (sim/jets.js: Re in the tens of thousands): its column wobbles and necks as it goes, more the
     // further from the nozzle; three reads of the baked noise per vertex move it (none per fragment), so it is not a glass rod.
     const jn = (o) => noise3(vec3(ja.x.mul(0.9).sub(this.clock.mul(min(ja.y, 30)).mul(0.09)), positionLocal.y.mul(0.4).add(o), o));
@@ -234,7 +234,7 @@ export class Plumbing {
     const ring = smoothstep(br.mul(0.45), br.mul(0.85), d).mul(disc);       // a bubble is a bright rim round a clear middle
     const bub = ring.mul(0.75).add(disc.mul(0.18));
     const band = this.band();
-    const waterC = vec3(0.42, 0.62, 0.62).mul(lit).add(vec3(0.12, 0.5, 0.62).mul(band).mul(0.55));
+    const waterC = U.tint.mul(lit).add(U.tint.mul(band).mul(0.5));     // (the tank's own water: clear, or the colour of tea)
     const bubC = vec3(0.92, 0.97, 1.0).mul(lit.add(0.2));
     const waterA = mix(float(0.06), float(0.2), inAir).add(band.mul(0.22));
     const core = layer.greaterThan(0.5);

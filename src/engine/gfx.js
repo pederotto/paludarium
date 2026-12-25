@@ -44,10 +44,10 @@ export const QUALITY = {
 
 // The look of the picture: everything here is live-adjustable uniforms.
 export const GRADE = {
-  exposure: uniform(1),
-  saturation: uniform(1.1),
-  contrast: uniform(1.06),
-  vignette: uniform(0.55),
+  exposure: uniform(1.15),
+  saturation: uniform(1),
+  contrast: uniform(1),
+  vignette: uniform(0.25),
   bloomStrength: uniform(0.24),
   // Depth of field (photo mode).
   focus: uniform(70),
@@ -126,7 +126,7 @@ export class Gfx {
       powerPreference: 'high-performance',
       trackTimestamp: p.has('perf'),
     });
-    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.toneMapping = THREE.NeutralToneMapping;      // (Khronos neutral: keeps a leaf's green and a frog's red; ACES pulled them toward grey and orange, 25 Dec 2026)
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFShadowMap;
     this.host.appendChild(r.domElement);

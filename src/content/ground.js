@@ -1,25 +1,25 @@
 // Ground palettes: which texture each terrain slot wears in a tank of a given climate (the bottom of the tank, the stone of its
 // background). The terrain material (render/shaders.js substrateMaterial) blends six slots by per-vertex weights; a palette swaps the
-// pictures behind five of them (slot 4, the moss, is built in the shader). Textures live in public/assets/ground/: the first six are the
-// original photos (Poly Haven, SeedThree), the others are baked from the generated landscape models' colour maps by tools/bake-ground.py.
+// pictures behind five of them (slot 4, the moss, is built in the shader). The pictures live in public/assets/ground/ and are made by
+// tools/ground/build.mjs: sands grain by grain, the rest from the real photographs (Poly Haven, SeedThree), with the height in the alpha channel.
 // All 512 px and tileable, so a swap never changes a texture's size. A tank has one palette (`World.groundSet`, saved with it).
 export const SLOTS = ['soil', 'sand', 'gravel', 'rock', 'moss', 'stone'];
 
 export const GROUND_SETS = {
-  // The game's own look since the start: forest soil, pebbles for sand, grey gravel, mossy rock, lichen stone.
-  forest: { soil: 'forest_ground_04.jpg', sand: 'clean_pebbles.jpg', gravel: 'gravel.jpg', rock: 'mossy_rock.jpg', moss: 'moss.jpg', stone: 'lichen_rock.jpg' },
-  // Cool temperate woods and ponds (beech, oak, paddy margins): the forest floor, pale river sand under the water.
-  temperate: { sand: 'quartz_sand.jpg' },
+  // Forest soil, brown river sand, grey gravel, mossy rock, lichen stone.
+  forest: { soil: 'g_soil_forest.webp', sand: 'g_sand_river.webp', gravel: 'g_gravel_grey.webp', rock: 'g_rock_mossy.webp', moss: 'moss.jpg', stone: 'g_stone_lichen.webp' },
+  // Cool temperate woods and ponds (beech, oak, paddy margins): the forest floor, brown river sand under the water.
+  temperate: {},
   // Wet tropical forest floor: red-brown clay under the litter.
-  tropical: { soil: 'red_earth.jpg', sand: 'quartz_sand.jpg' },
-  // Sandy river and lake beds: dark mud, pale quartz sand, rounded stones.
-  river: { soil: 'mud_dark.jpg', sand: 'quartz_sand.jpg', gravel: 'clean_pebbles.jpg', stone: 'darkrock.jpg' },
-  // Tannin-dark water: black mud and the same pale sand; the stain is in the water.
-  blackwater: { soil: 'mud_dark.jpg', sand: 'quartz_sand.jpg', gravel: 'clean_pebbles.jpg', stone: 'darkrock.jpg' },
+  tropical: { soil: 'g_soil_red.webp', sand: 'g_sand_quartz.webp' },
+  // Sandy river and lake beds: dark mud, pale quartz sand, river gravel.
+  river: { soil: 'g_soil_mud.webp', sand: 'g_sand_quartz.webp', gravel: 'g_gravel_river.webp', stone: 'g_stone_dark.webp' },
+  // Tannin-dark water: black mud and the same white sand; the stain is in the water.
+  blackwater: { soil: 'g_soil_mud.webp', sand: 'g_sand_quartz.webp', gravel: 'g_gravel_river.webp', stone: 'g_stone_dark.webp' },
   // Karst, caves, dry-stone slopes: thin pale scree over lime-poor earth.
-  limestone: { soil: 'dry_earth.jpg', sand: 'quartz_sand.jpg', gravel: 'scree_limestone.jpg', rock: 'limestone.jpg', stone: 'darkrock.jpg' },
+  limestone: { soil: 'g_soil_dry.webp', sand: 'g_sand_quartz.webp', gravel: 'g_scree_lime.webp', rock: 'g_rock_lime.webp', stone: 'g_stone_dark.webp' },
   // Hot dry country (waits for the arid climate profile): dust, sand, sandstone scree, red rock.
-  arid: { soil: 'dry_earth.jpg', sand: 'desert_sand.jpg', gravel: 'scree_sandstone.jpg', rock: 'sandstone.jpg', stone: 'redrock.jpg' },
+  arid: { soil: 'g_soil_dry.webp', sand: 'g_sand_desert.webp', gravel: 'g_scree_sandstone.webp', rock: 'g_rock_sandstone.webp', stone: 'g_stone_red.webp' },
 };
 
 // Which palette a habitat gets (keys of content/biotopes.js). A biotope not listed wears the forest one.

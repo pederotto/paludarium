@@ -14,7 +14,7 @@ import {
 } from 'three/tsl';
 import { noise3 } from './noise3.js';
 import { TANK, MINUTES_PER_SECOND } from '../sim/tank.js';
-import { U } from './uniforms.js';
+import { U, setWater } from './uniforms.js';
 import { waterSurfaceMaterial, SIM, FX, rippleAt, sceneBehind } from './waterfx.js';
 import { Hydro, WET, drawnWater } from '../sim/hydro.js';
 import { Erosion, ERO } from '../sim/erosion.js';
@@ -265,7 +265,18 @@ export class Water {
     // stamped height (under an overhang): a stream on the rock does not flood the ground beneath it.
     const ws = this.terrain.geo.attributes.wsurf, hv = f.hv ?? h;
     if (ws) {
-      for (let n = 0; n < H.N; n++) ws.array[n] = res[n] ? L : d[n] > WET && hv[n] > h[n] - 0.3 ? h[n] + d[n] : -50;
+      // The level runs on under the bank for a few cells (never over the ground there: past the lip of a fall the ground is dry), so the
+      // waterline is where the ground crosses it. Set to nothing at the first dry point, the wet shading was cut off along the grid's
+      // triangles, in teeth (25 Dec 2026).
+      const A = ws.array;
+      let front = [];
+      for (let n = 0; n < H.N; n++) { const w = res[n] || (d[n] > WET && hv[n] > h[n] - 0.3); A[n] = w ? (res[n] ? L : h[n] + d[n]) : -50; if (w) front.push(n); }
+      for (let ring = 0; ring < 4 && front.length; ring++) {
+        const next = new Map();
+        for (const n of front) for (let j = n * 4; j < n * 4 + 4; j++) { const m = nb[j]; if (m >= 0 && A[m] === -50) next.set(m, Math.max(next.get(m) ?? -50, A[n])); }
+        front = [];
+        for (const [m, s] of next) { A[m] = Math.min(s, hv[m] - 0.02); front.push(m); }
+      }
       ws.needsUpdate = true;
     }
   }
@@ -608,7 +619,7 @@ export class Water {
     this.sedFx.update(dt, E.enabled);
     // Cloudy water: sediment adds to the algae and detritus turbidity (ecology.js sets that one each tick).
     this._tur += ((E.enabled ? E.turb : 0) - this._tur) * Math.min(1, dt * 1.5);
-    if (eco && Number.isFinite(eco.algae)) U.turbidity.value = Math.min(1, Math.max(0, eco.algae * 0.9 + (eco.detritus ?? 0) / 60) + this._tur * 0.8);
+    if (eco && Number.isFinite(eco.algae)) setWater(eco, this._tur);
     if (!W.decor) return;
     if (E.enabled) {
       this._rootT -= dt;

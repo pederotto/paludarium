@@ -76,6 +76,7 @@ export function Readings({ live }) {
           <Row label="Hardness" value={`GH ${Math.round(e.gh ?? 0)} °dH`} level={e.gh < 3 ? 'warn' : ''} onClick={() => openModal('codex', 'concept:water-hardness')} />
         </>
       ) : null}
+      {hud.numbers ? <Row label="Stain" value={(e.tannin ?? 0) < 0.8 ? 'clear' : e.tannin < 3 ? 'pale tea' : e.tannin < 8 ? 'tea' : 'black tea'} onClick={() => openModal('codex', 'concept:water-hardness')} /> : null}
       {hud.numbers ? <Row label="Current" value={e.flow < 0.15 ? 'still' : e.flow < 0.4 ? 'gentle' : e.flow < 0.7 ? 'moderate' : 'strong'} onClick={() => openModal('codex', 'concept:filtration')} /> : null}
       {hud.numbers ? <Row label="Oxygen" value={e.oxygen.toFixed(1) + ' mg/L'} level={cls(e.oxygen, 5, 4, true)} /> : null}
       {hud.numbers ? <Row label="Bacteria" value={Math.round(e.cycle * 100) + '% cycled'} level={e.cycle < 0.5 ? 'warn' : ''} onClick={() => openModal('codex', 'concept:nitrogen-cycle')} /> : null}

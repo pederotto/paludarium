@@ -16,6 +16,7 @@ import { TANK } from '../sim/tank.js';
 import { U } from '../render/uniforms.js';
 import { DEW, dewTextures, bakeDew } from '../render/dew.js';
 import { FX } from '../render/waterfx.js';
+import { LAMP, setLamp, lampColor, stripShadow } from '../render/lamp.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lightBars, barSection, roomScene } from './fittings.js';
 
@@ -176,7 +177,13 @@ export class Stage {
     sc.updateProjectionMatrix();
     L.led.shadow.bias = -0.0005;
     L.led.shadow.normalBias = 0.05;
-    L.hemi = new THREE.HemisphereLight(0xdfeeff, 0x1a1510, 0.35);
+    L.led.colorNode = lampColor();                     // near, long and seen through the water (render/lamp.js)
+    L.led.shadow.filterNode = stripShadow(L.led);
+    const bars = closed ? [] : lightBars(w);
+    if (closed) setLamp({ half: 5, y: h + 8, z: -d * 0.08, h, wide: 5 });
+    else setLamp({ half: Math.max(...bars.map((b) => Math.abs(b.x) + b.len / 2)), y: h + 3, z: -d * 0.09, h, wide: barSection(bars[0].len).d * 0.4 });
+    // What the tank throws back at itself: the lamp's light off the walls, the glass and the leaves from above, off the ground from below.
+    L.hemi = new THREE.HemisphereLight(0xf3efe6, 0x6e604a, 0.9);
     L.moon = new THREE.DirectionalLight(0x5c7cff, 0);
     L.moon.position.set(-w / 3, h * 1.5, d);
     root.add(L.led, L.led.target, L.hemi, L.moon);
@@ -217,7 +224,8 @@ export class Stage {
     const lvl = Math.min(1.5, light);
     L.led.color.copy(COOL).lerp(WARM, warmth);
     L.led.intensity = 3.2 * lvl;
-    L.hemi.intensity = 0.06 + 0.3 * Math.min(1, lvl);
+    LAMP.light.value.set(L.led.color.r, L.led.color.g, L.led.color.b).multiplyScalar(L.led.intensity);
+    L.hemi.intensity = 0.06 + LAMP.bounce * Math.min(1, lvl);
     L.moon.intensity = moon ? (1 - Math.min(1, lvl)) * 0.35 : 0;
     this.glowMat.color.copy(GLOW).multiplyScalar(0.06 + 0.94 * Math.min(1, lvl)).lerp(WARM, warmth * 0.4);
     this.scene.environmentIntensity = 0.04 + 0.12 * Math.min(1, lvl);

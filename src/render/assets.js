@@ -55,14 +55,7 @@ export async function setGroundSet(set) {
 
 export const TEX = {
   // Same order as MATERIALS in config.js.
-  ground: [
-    load('ground/forest_ground_04.jpg'),
-    load('ground/clean_pebbles.jpg'),
-    load('ground/gravel.jpg'),
-    load('ground/mossy_rock.jpg'),
-    load('ground/moss.jpg'),
-    load('ground/lichen_rock.jpg'),
-  ],
+  ground: SLOTS.map((slot) => load('ground/' + GROUND_SETS.forest[slot])),
   cliff: load('ground/cliff_side.jpg'),
   cliffNormal: load('ground/cliff_side_normal.jpg', { srgb: false }),
   lichen: load('ground/lichen_rock.jpg'),

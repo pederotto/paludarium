@@ -443,14 +443,15 @@ applyS1({
 // relief), what the hardscape is made of (mix: logs, roots, boulders), stones on the bed (rocks), bed, ground bands and `clump`
 // (plants grow in groups of that size). A canister filter in the two sets whose fish need a current (flowMin, measured 0.3 before).
 const LOOK = {
-  blackwater: { clump: 4 },
+  // (soft, acid water stained by peat, as the igapó's and the Putumayo's creeks are)
+  blackwater: { env: { waterSource: 'peat', ph: 6.2, gh: 2 }, clump: 4 },
   riverbank: { wall: { style: 'strata', moss: 0.75, rock: 0.35 }, mix: { logs: 1, roots: 4, boulders: 1 }, rocks: 3, bed: 'sand', ground: { gravelBand: 0.8 }, clump: 5 },
   guppyroom: { env: { filterKind: 'matten' }, gear: ['filterMatten'], wall: { style: 'blocks', relief: 0.25, moss: 0.85, rock: 0.5 }, mix: { logs: 1, roots: 2, boulders: 0 }, bed: 'sand', level: 0.4, clump: 6 },
   klong: { env: { filterKind: 'matten' }, gear: ['filterMatten'], wall: { style: 'blocks', relief: 0.3, moss: 0.7, rock: 0.8 }, mix: { logs: 0, roots: 0, boulders: 0 }, bed: 'soil', level: 0.4, clump: 6 },
   shanpond: { env: { filterKind: 'matten' }, gear: ['filterMatten'], wall: { style: 'crag', relief: 0.55, moss: 0.45, rock: 0.6 }, mix: { logs: 0, roots: 0, boulders: 2 }, bed: 'gravel', level: 0.3, ground: { gravelBand: 2.5 }, clump: 6 },
   mosspool: { wall: { style: 'boulders', relief: 1.2, moss: 0.3, rock: 0.4 }, mix: { logs: 0, roots: 0, boulders: 3 }, rocks: 7, clump: 5 },
   moonlake: { wall: { style: 'strata', moss: 0.35, rock: 0.5 }, mix: { logs: 0, roots: 0, boulders: 3 }, rocks: 4, clump: 5 },
-  putumayo: { wall: { style: 'crag', moss: 0.95, rock: 0.5 }, mix: { logs: 3, roots: 2, boulders: 0 }, rocks: 0, bed: 'sand', clump: 4 },
+  putumayo: { env: { waterSource: 'peat', ph: 6.2, gh: 2 }, wall: { style: 'crag', moss: 0.95, rock: 0.5 }, mix: { logs: 3, roots: 2, boulders: 0 }, rocks: 0, bed: 'sand', clump: 4 },
   araguaia: { wall: { style: 'strata', moss: 1.2, rock: 0.3, relief: 0.8 }, mix: { logs: 1, roots: 1, boulders: 2 }, bed: 'sand', ground: { gravelBand: 0.2 }, clump: 5 },
   sandbank: { wall: { style: 'crag', moss: 1.3, rock: 0.8, relief: 0.5 }, mix: { logs: 2, roots: 0, boulders: 0 }, bed: 'sand', clump: 8 },
   atlantic: { wall: { style: 'crag', relief: 1.3, moss: 0.45, rock: 0.45 }, mix: { logs: 0, roots: 0, boulders: 3 }, rocks: 5, clump: 3 },

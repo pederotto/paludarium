@@ -19,13 +19,11 @@
 
 import * as THREE from 'three/webgpu';
 import { MAT, NMAT, sizeFactors } from './tank.js';
-import { U, SOIL } from '../render/uniforms.js';
+import { U, SOIL, setWater } from '../render/uniforms.js';
 import { Humus } from './humus.js';
 import { LitterView } from '../render/litter.js';
 import { clamp, lerp } from '../util/math.js';
 
-const CLEAR = new THREE.Color(0.3, 0.62, 0.62);
-const GREEN = new THREE.Color(0.32, 0.55, 0.2);
 const BROWN = new THREE.Color(0.3, 0.2, 0.08);
 const ALGAE = new THREE.Color(0.16, 0.3, 0.07);
 
@@ -107,11 +105,11 @@ export class Ecology {
 
   updateLook() {
     const E = this.world.env;
-    U.turbidity.value = clamp(E.algae * 0.9 + E.detritus / 60, 0, 1);
+    E.tannin ??= this.world.water.bodies?.tanninGoal() ?? 0;     // a set-up tank or an old save: stained as long as its wood has lain there
+    setWater(E, this.world.water._tur ?? 0);
     U.algaeFilm.value = clamp(Math.max(E.algae, E.diatoms * 0.9) * 0.85, 0, 1);
     const brownish = E.diatoms / Math.max(0.01, E.diatoms + E.algae);
     U.algaeColor.value.copy(ALGAE).lerp(BROWN, brownish);
-    U.tint.value.copy(CLEAR).lerp(GREEN, clamp(E.algae * 0.8, 0, 0.8));
     U.rockMoss.value = E.rockMoss;
   }
 

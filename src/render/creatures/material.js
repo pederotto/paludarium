@@ -213,7 +213,7 @@ export function creatureMaterial(finish = {}, { map = null, normalMap = null, ro
   // with the ripples; just above it the meniscus, the film of water drawn up the wet skin, catches the light as a fine bright line.
   const surf = waterAt(positionWorld), above = positionWorld.y.sub(surf);
   const edge = max(fwidth(above).mul(0.75), 0.012);
-  const [wc, emissive] = wet(color, positionWorld, surf, U.creatureWater, 1, edge);
+  const [wc, emissive] = wet(color, positionWorld, surf, edge);
   m.colorNode = wc;
   const meniscus = smoothstep(edge.negate(), edge, above).mul(float(1).sub(smoothstep(0.02, edge.add(0.02), above)));
   // Membranes glow a little where the lamp shines through them; the film stripe fluoresces.

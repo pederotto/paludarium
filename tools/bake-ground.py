@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Seamless 512 px ground textures for the terrain slots, cut from the colour atlases of the generated (Meshy) landscape models.
 
-    python3 tools/bake-ground.py <atlas dir> [--out public/assets/ground] [--sheet sheet.png] [--only id,id]
+    python3 tools/bake-ground.py <atlas dir> [--out art-src/ground-retired] [--sheet sheet.png] [--only id,id]
 
 <atlas dir> holds the models' colour maps as PNG (any size, they were dumped from the decimated GLBs by tools/meshy-decor.mjs' outputs,
 see art-src/ground/README.md). Each recipe crops a region, turns the saturation and the tint, scales the mean luminance to what the
@@ -89,7 +89,7 @@ def bake(id, atlas_dir, out):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('atlas')
-    ap.add_argument('--out', default='public/assets/ground')
+    ap.add_argument('--out', default='art-src/ground-retired')   # (retired 25 Dec 2026: tools/ground/build.mjs makes the game's pictures)
     ap.add_argument('--sheet', default='')
     ap.add_argument('--only', default='')
     o = ap.parse_args()

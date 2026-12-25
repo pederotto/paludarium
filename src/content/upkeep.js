@@ -65,7 +65,7 @@ export const RUN = {
   heater: 1.2, chiller: 1.5,
   pump: 0.6, filter: { sponge: 0.4, matten: 0.4, canister: 0.9 },
   fan: 0.2, fogger: 0.5, air: 0.15, rain: 0.03,         // rain: per minute of showers a day
-  waterPerLitre: { tap: 0.002, soft: 0.012, remin: 0.014, hard: 0.006 },   // about a 40% change a week, per litre of tank water
+  waterPerLitre: { tap: 0.002, soft: 0.012, remin: 0.014, peat: 0.013, hard: 0.006 },   // about a 40% change a week, per litre of tank water
 };
 
 // Food per animal per day, ¤, by how it eats: live food for frogs, lizards and newts costs most; grazers and the crew

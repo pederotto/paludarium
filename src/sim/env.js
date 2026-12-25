@@ -81,6 +81,7 @@ export class Env {
     this.prefilter = false;     // a sponge over the canister intake (shrimp- and fry-safe)
     this.filterDirt = 0;        // dirt the filter has caught (detritus units): it clogs it until rinsed (sim.js)
     this.filterLph = 0;         // water its pump is moving now (L/h)
+    this.tannin = null;         // the water's stain, 1/m at 440 nm (null: what its wood and source make of it, ecology.js updateLook)
     this.waterSource = 'tap';   // content/equipment.js WATER_SOURCES: what the tank is filled and changed with
     this.ph = 7.4; this.gh = 9; // volume-weighted means of the water bodies (sim/waterbodies.js)
     this.flow = 0.1;            // current in the main pool, 0 still … 1 strong
@@ -96,18 +97,18 @@ export class Env {
   // A tank that has just been set up: raw water, no bacteria, nothing grown.
   newTank() {
     this.reset();
-    Object.assign(this, { cycle: 0, biofilm: 0, algae: 0, diatoms: 0, rockMoss: 0, tankDays: 0, nitrate: 0, detritus: 1.5, humidity: 60 });
+    Object.assign(this, { cycle: 0, biofilm: 0, algae: 0, diatoms: 0, rockMoss: 0, tankDays: 0, nitrate: 0, detritus: 1.5, humidity: 60, tannin: 0 });
   }
 
   // The starter tank has been running for a couple of months.
   matureTank() {
-    Object.assign(this, { cycle: 0.9, nitrate: 8, humidity: 85, biofilm: 0.4, algae: 0.05, diatoms: 0, rockMoss: 0.9, tankDays: 60, drainage: 0.6, mediaBio: 0.55, setpoint: 23, soil: 0.7 });
+    Object.assign(this, { cycle: 0.9, nitrate: 8, humidity: 85, biofilm: 0.4, algae: 0.05, diatoms: 0, rockMoss: 0.9, tankDays: 60, tannin: null, drainage: 0.6, mediaBio: 0.55, setpoint: 23, soil: 0.7 });
   }
 
   static KEYS = ['minute', 'temp', 'humidity', 'ammonia', 'nitrite', 'nitrate', 'oxygen', 'cycle', 'detritus', 'biofilm', 'lights', 'heater',
     'setpoint', 'lid', 'filter', 'room', 'roomHumidity', 'autoFeed', 'lastFed', 'culture', 'lastCulture', 'algae', 'diatoms', 'rockMoss', 'tankDays',
     'lampPower', 'lampWarmth', 'moonlight', 'fan', 'fogger', 'air', 'basking', 'rainProgram', 'drainage', 'mediaBio', 'soil', 'mold', 'season',
-    'lightsOn', 'lightsOff', 'chill', 'coolSet', 'filterKind', 'prefilter', 'filterDirt', 'waterSource', 'ph', 'gh', 'uvb', 'film', 'plenumH', 'substrate', 'backdrop',
+    'lightsOn', 'lightsOff', 'chill', 'coolSet', 'filterKind', 'prefilter', 'filterDirt', 'waterSource', 'ph', 'gh', 'tannin', 'uvb', 'film', 'plenumH', 'substrate', 'backdrop',
     'plenumLevel', 'plenumSoak', 'groundLevel', 'groundSoak'];
 
   serialize() { return Object.fromEntries(Env.KEYS.map((k) => [k, this[k]])); }

@@ -25,7 +25,7 @@ export class CastShells {
         g.setAttribute('normal', src.attributes.normal);
         if (src.index) g.setIndex(src.index);
         const mat = new THREE.MeshPhysicalNodeMaterial({ roughness: 0.25, metalness: 0, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
-        const [c, em] = wet(vec3(0.78, 0.66, 0.62), positionWorld, U.waterLevel, U.creatureWater);
+        const [c, em] = wet(vec3(0.78, 0.66, 0.62), positionWorld);
         mat.colorNode = c; mat.emissiveNode = em.add(vec3(0.03, 0.025, 0.024));
         mat.clearcoatNode = float(0.6);
         M = new THREE.InstancedMesh(g, mat, Math.max(8, n * 2));

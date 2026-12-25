@@ -121,27 +121,35 @@ export class Field {
     this.dirty = true;
   }
 
-  // Writes the six material weights of vertex n into two vec3 attributes.
-  weightsTo(n, w0, w1, v) {
-    if (this.stamped?.[n]) { w0.setXYZ(v, 0, 0, 0); w1.setXYZ(v, 1, 0, 0); return; }
-    const o = n * NMAT;
-    w0.setXYZ(v, this.mat[o], this.mat[o + 1], this.mat[o + 2]);
-    w1.setXYZ(v, this.mat[o + 3], this.mat[o + 4], this.mat[o + 5]);
+  // The six material weights of every point as two small textures (the ground material reads them per pixel, with the point's place in the plane:
+  // render/shaders.js). They were vertex attributes: every border between two grounds ran along the triangles of the grid, in teeth as long as the
+  // slope was steep. Smoothed by one point each way (1 2 1), for the eye only: the sim keeps `mat`.
+  // `stamped`: points raised into a piece of hardscape are stone, but only where the piece surrounds them (all eight neighbours raised too): its
+  // foot stands in the soil or the sand round it. (Every raised point used to be stone, so each rock and log wore a collar of grey triangles.)
+  paintWeights(stamped = this.stamped) {
+    const { cols, rows, mat } = this, N = cols * rows;
+    const M = this._wm ??= new Float32Array(N * NMAT), T = this._wt ??= new Float32Array(N * NMAT);
+    M.set(mat);
+    if (stamped) for (let j = 1; j < rows - 1; j++) for (let i = 1, n = j * cols + 1; i < cols - 1; i++, n++) {
+      if (stamped[n] && stamped[n - 1] && stamped[n + 1] && stamped[n - cols] && stamped[n + cols] && stamped[n - cols - 1] && stamped[n - cols + 1] && stamped[n + cols - 1] && stamped[n + cols + 1]) for (let m = 0; m < NMAT; m++) M[n * NMAT + m] = m === MAT.rock ? 1 : 0;
+    }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      const o = (j * cols + i) * NMAT, l = i ? o - NMAT : o, r = i < cols - 1 ? o + NMAT : o;
+      for (let m = 0; m < NMAT; m++) T[o + m] = (M[l + m] + 2 * M[o + m] + M[r + m]) * 0.25;
+    }
+    const up = cols * NMAT, A = this.weights[0].image.data, B = this.weights[1].image.data;
+    for (let j = 0, n = 0; j < rows; j++) { const u = j ? -up : 0, d = j < rows - 1 ? up : 0; for (let i = 0; i < cols; i++, n++) {
+      const o = n * NMAT, q = n * 4;
+      for (let m = 0; m < NMAT; m++) { const v = (T[o + u + m] + 2 * T[o + m] + T[o + d + m]) * 63.75; if (m < 3) A[q + m] = v; else B[q + m - 3] = v; }
+    } }
+    for (const t of this.weights) t.needsUpdate = true;
   }
 
-  // weightsTo for every vertex at once, straight on the two vec3 arrays. `flipRows`: the wall's plane runs its rows top to bottom.
-  weightsAll(W0, W1, flipRows = false, stamped = this.stamped) {
-    const { cols, rows, mat } = this;
-    for (let j = 0; j < rows; j++) {
-      const row = (flipRows ? rows - 1 - j : j) * cols;
-      for (let i = 0, n = j * cols; i < cols; i++, n++) {
-        const v = (row + i) * 3;
-        if (stamped?.[n]) { W0[v] = 0; W0[v + 1] = 0; W0[v + 2] = 0; W1[v] = 1; W1[v + 1] = 0; W1[v + 2] = 0; continue; }
-        const o = n * NMAT;
-        W0[v] = mat[o]; W0[v + 1] = mat[o + 1]; W0[v + 2] = mat[o + 2];
-        W1[v] = mat[o + 3]; W1[v + 1] = mat[o + 4]; W1[v + 2] = mat[o + 5];
-      }
-    }
+  // The textures, made once a field; { tex, place }: place = (origin a, origin b, 1 / size a, 1 / size b) from the plane's centimetres to the texture.
+  weightMaps() {
+    const { cols, rows } = this;
+    this.weights = [0, 1].map(() => { const t = new THREE.DataTexture(new Uint8Array(cols * rows * 4), cols, rows, THREE.RGBAFormat); t.minFilter = t.magFilter = THREE.LinearFilter; return t; });
+    return { tex: this.weights, place: new THREE.Vector4(this.oa - this.da / 2, this.ob - this.db / 2, 1 / (cols * this.da), 1 / (rows * this.db)) };
   }
 
   colorAt(n, out, extra = 0) {
@@ -236,14 +244,12 @@ export class Terrain {
     g.rotateX(-Math.PI / 2);
     // PlaneGeometry after rotation runs x left→right and z back→front with
     // row 0 at the back, matching the field layout.
-    g.setAttribute('w0', new THREE.Float32BufferAttribute(new Float32Array(nv * 3), 3));
-    g.setAttribute('w1', new THREE.Float32BufferAttribute(new Float32Array(nv * 3), 3));
     // Surface of any water over this point (pools and streams), for shading.
     const ws = new THREE.Float32BufferAttribute(new Float32Array(nv).fill(-50), 1);
     ws.setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('wsurf', ws);
     this.geo = g;
-    this.mesh = new THREE.Mesh(g, substrateMaterial({ perVertexWater: true }));
+    this.mesh = new THREE.Mesh(g, substrateMaterial({ perVertexWater: true, weights: this.field.weightMaps() }));
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = true;
     this.mesh.name = 'terrain';
@@ -307,7 +313,7 @@ export class Terrain {
   update() {
     if (!this.field.dirty) return false;
     const f = this.field;
-    const geo = this.geo, P = geo.attributes.position.array, W0 = geo.attributes.w0.array, W1 = geo.attributes.w1.array;
+    const geo = this.geo, P = geo.attributes.position.array;
     if (!this._laidOut) {
       for (let j = 0, n = 0; j <= f.ny; j++) {
         const z = f.ob + j * f.db;
@@ -317,12 +323,10 @@ export class Terrain {
     }
     const h = this.bare ? f.base : f.hv;
     for (let n = 0; n < h.length; n++) P[n * 3 + 1] = h[n];
-    f.weightsAll(W0, W1, false, this.bare ? null : f.stampedVis);
+    f.paintWeights(this.bare ? null : f.stampedVis);
     normalsFromIndexed(P, geo.index.array, geo.attributes.normal.array);
     geo.attributes.position.needsUpdate = true;
     geo.attributes.normal.needsUpdate = true;
-    geo.attributes.w0.needsUpdate = true;
-    geo.attributes.w1.needsUpdate = true;
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
     f.dirty = false;
@@ -424,13 +428,10 @@ export class Wall {
     const { nx, ny } = WALL_RES;
     this.field = new Field(nx, ny, TANK.w - MARGIN * 2, TANK.h, -TANK.w / 2 + MARGIN, 0, LIMITS.wallDepth);
     const g = new THREE.PlaneGeometry(1, 1, nx, ny);
-    const nv = (nx + 1) * (ny + 1);
-    g.setAttribute('w0', new THREE.Float32BufferAttribute(new Float32Array(nv * 3), 3));
-    g.setAttribute('w1', new THREE.Float32BufferAttribute(new Float32Array(nv * 3), 3));
     // Plane rows run top→bottom; update() rewrites every vertex using our
     // own (i, j) → index mapping.
     this.geo = g;
-    this.mesh = new THREE.Mesh(g, substrateMaterial());
+    this.mesh = new THREE.Mesh(g, substrateMaterial({ weights: this.field.weightMaps() }));
     this.mesh.receiveShadow = true;
     this.mesh.castShadow = true;
     this.mesh.name = 'wall';
@@ -446,7 +447,7 @@ export class Wall {
   update() {
     if (!this.field.dirty) return false;
     const f = this.field;
-    const geo = this.geo, P = geo.attributes.position.array, W0 = geo.attributes.w0.array, W1 = geo.attributes.w1.array;
+    const geo = this.geo, P = geo.attributes.position.array;
     const z0 = -TANK.d / 2, h = f.h;
     if (!this._laidOut) {
       for (let j = 0; j <= f.ny; j++) {
@@ -459,12 +460,10 @@ export class Wall {
       const row = (f.ny - j) * f.cols;
       for (let i = 0; i <= f.nx; i++, n++) P[(row + i) * 3 + 2] = z0 + h[n];
     }
-    f.weightsAll(W0, W1, true);
+    f.paintWeights(null);
     normalsFromIndexed(P, geo.index.array, geo.attributes.normal.array);
     geo.attributes.position.needsUpdate = true;
     geo.attributes.normal.needsUpdate = true;
-    geo.attributes.w0.needsUpdate = true;
-    geo.attributes.w1.needsUpdate = true;
     geo.computeBoundingSphere();
     geo.computeBoundingBox();
     f.dirty = false;

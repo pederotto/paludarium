@@ -371,6 +371,14 @@ export class WaterBodies {
   // The nitrogen cycle, oxygen, temperature and algae per body, then mixed
   // along the flows. env keeps the volume-weighted mean so charts, goals and
   // the helper keep working. `dtMin` is game minutes.
+  // How much stain the tank's wood gives, and where the water's stain settles: what the source brings plus what the wood leaches into so
+  // much water (est: four pieces of driftwood in 60 litres a weak tea, 1.3 per m at 440 nm).
+  wood() { let n = 0; for (const p of this.world.decor?.pieces ?? []) n += TANNIN[p.type] ?? 0; return n; }
+  tanninGoal() {
+    const V = this.list.reduce((s, b) => s + Math.max(0.25, b.vol || 0), 0);
+    return (sourceOf(this.world.env).tannin ?? 0) + (V > 1 ? Math.min(5, 20 * this.wood() / V) : 0);
+  }
+
   chemistry(dtMin, ctx) {
     const W = this.world, E = W.env, H = this.H, d = dtMin;
     const { SPECIES, PLANTS, light, rotting } = ctx;
@@ -417,8 +425,10 @@ export class WaterBodies {
     const F = filterOf(E), src = sourceOf(E), fEff = filterEff(E);   // a clogged filter passes less water
     // The false bottom's bio-rings are one big filter bed, as far as they are under water.
     const plenum = plenumBio(E);   // (a running bed filter counts through its own row)
-    let tannin = 0, mineral = 0;
-    for (const p of W.decor?.pieces ?? []) { tannin += TANNIN[p.type] ?? 0; mineral += MINERAL[p.type] ?? 0; }
+    const tannin = this.wood();
+    let mineral = 0;
+    for (const p of W.decor?.pieces ?? []) mineral += MINERAL[p.type] ?? 0;
+    E.tannin = lerp(E.tannin ?? this.tanninGoal(), this.tanninGoal(), clamp(d / (1440 * 12), 0, 1));   // the stain: over a couple of weeks
     const pumpTurn = H.pump?.running ? (H.pump.lph ?? 0) / Math.max(1, sump.vol) : 0;   // tank volumes an hour
     // A filter's current is its pump's jet spread through the water: the same filter stirs a cube's pool hard and barely moves a
     // show tank's (the tank's volume against the standard one, softened: a keeper points the outlet where it is needed).
