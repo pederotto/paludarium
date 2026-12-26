@@ -115,7 +115,7 @@ export class Climate {
     // Plants: transpiration adds humidity, and leaves shade what is below.
     for (const p of W.plants.list) {
       const sp = PLANTS[p.id];
-      const size = p.grown * p.scale * (sp.canopy ?? 1);
+      const size = p.grown * p.scale * (sp.canopy ?? 1) * (1 - (p.dead ?? 0));
       if (p.surface === 'wall') continue;
       this.splat(F.plants, p.pos.x, p.pos.z, 4, 0.5 * size * (sp.habitat.startsWith('floating') ? 2 : 1));
       // Leaves shade what is below them: a modest amount each, more for floating

@@ -70,12 +70,6 @@ export const TEX = {
   petals: load('orchids/petals.webp', { srgb: false, repeat: false }),
   // and its relief: R,G slopes, B roughness x2, A thickness (petal_relief_bake.py)
   petalsN: loadData('orchids/petals_n.webp'),
-  cards: {
-    fern: load('cards/fern.png', { repeat: false }),
-    cattail: load('cards/cattail.png', { repeat: false }),
-    grassTuft: load('cards/grass_tuft.png', { repeat: false }),
-    bilberry: load('cards/bilberry.png', { repeat: false }),
-  },
 };
 
 // A binary file under assets/ as an ArrayBuffer, or null when it cannot be had (the caller draws without it).

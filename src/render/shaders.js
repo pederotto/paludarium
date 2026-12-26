@@ -1,6 +1,7 @@
 // Shared TSL (three.js shading language) materials. TSL compiles to WGSL on
 // WebGPU and to GLSL on the WebGL 2 fallback, so the same code runs on both.
 
+import { plantLifeMove, plantLifeTint, plantLifeDry } from './plantlife.js';
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, vec3, float, positionWorld, time, mix, smoothstep, clamp, exp, max, min, attribute, sin, cos,
@@ -313,9 +314,16 @@ export function hardscapeMaterial(src, { moss = 0.6, tint = null } = {}) {
 // cross-veins between parallel ones) }.
 // `flowBend`: the plant leans in the water's push (B5b; only aquatic and emergent plants set it, sim/plants.js flowOptions); `bend`: the
 // lean of a tip at full push in the plant's own units; `stiffness`: 1 an average leaf.
-export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map = null, normalMap = null, leafVeins = false, veins = {}, flowBend = false, bend = 2, stiffness = 1, rough = 0.96, leafMap = null, leafHue = null, leafPale = null, leafBack = null, gloss = null, leafRelief = null, relief = 1, wax = null, leafNoise = null, mottle = null } = {}) {
+export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map = null, normalMap = null, leafVeins = false, veins = {}, flowBend = false, bend = 2, stiffness = 1, rough = 0.96, leafMap = null, leafHue = null, leafPale = null, leafBack = null, gloss = null, leafRelief = null, relief = 1, wax = null, leafNoise = null, mottle = null, life = null } = {}) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: rough, metalness: 0, side: THREE.DoubleSide, vertexColors: true });
   m.userData.foliage = true;
+  // The life of its leaves (render/plantlife.js): moved in the plant's own axes before the instance matrix. Without it (the litter) the colour per instance counts.
+  const tintI = life ? vec3(1) : instanceColor;
+  if (life) {
+    const setup = m.setupPosition, key = m.customProgramCacheKey;
+    m.setupPosition = function (builder) { plantLifeMove(life); return setup.call(this, builder); };
+    m.customProgramCacheKey = function () { return key.call(this) + 'life' + this.id; };
+  }
   m.userData.flowBend = flowBend;
   if (FOLIAGE.mrt) m.mrtNode = mrt({ normal: vec4(packNormalToRGB(normalView), 0) });
   let base = vec3(1);
@@ -367,7 +375,7 @@ export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map
   }
   m.positionNode = positionLocal.add(off).add(lean);
   // The leaf's own colour, as the diffuse term will see it (the material multiplies it in on its own).
-  const leaf = base.mul(attribute('color', 'vec3')).mul(instanceColor);
+  let leaf = base.mul(attribute('color', 'vec3')).mul(tintI);
   // A natural leaf: a soft patchy variation along the leaf (a faint vein and mottling), a little less saturated, and darker
   // the deeper it stands in the water.
   const pl = positionLocal;
@@ -408,7 +416,7 @@ export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map
     // The colours are uniforms, so every species with a leafMap shares one program.
     const L = attribute('leaf', 'vec2'), isLeaf = step(0, L.y);
     const tx = texture(leafMap, vec2(L.x.mul(0.5).add(0.5), saturate(L.y)));
-    const vc = max(attribute('color', 'vec3').mul(instanceColor), vec3(0.02));
+    const vc = max(attribute('color', 'vec3').mul(tintI), vec3(0.02));
     const pale = uniform(new THREE.Vector3(...(leafPale ?? [0.8, 0.85, 0.65]))), back = uniform(new THREE.Vector3(...(leafBack ?? [1, 1, 1])));
     let c = base.mul(mix(float(1), tx.r.mul(2), isLeaf));
     c = mix(c, pale.div(vc), tx.g.mul(isLeaf));
@@ -423,7 +431,7 @@ export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map
       // colour. R = leaf-scale tone (each blade sits in another part of the field: no two leaves alike), G = patches inside
       // a blade. Mean 0.5 = the colour unchanged; lighter patches lean yellow-green. mottle = [cycles per cm, leaf amp, patch amp].
       const Mo = uniform(new THREE.Vector3(...mottle)), pg = positionGeometry;
-      const off = vec2(dot(instanceColor, vec3(3.7, 5.3, 2.9)), dot(instanceColor, vec3(4.1, 1.9, 6.7)));
+      const off = life ? vec2(phase.mul(3.7), phase.mul(4.1)) : vec2(dot(instanceColor, vec3(3.7, 5.3, 2.9)), dot(instanceColor, vec3(4.1, 1.9, 6.7)));
       const nz = texture(leafNoise, vec2(pg.x.add(pg.z.mul(0.63)), pg.y.sub(pg.z.mul(0.41))).mul(Mo.x).add(off));
       const lt = nz.r.sub(0.5).mul(2).mul(Mo.y), pt = nz.g.sub(0.5).mul(2).mul(Mo.z);
       base = base.mul(mix(vec3(1), vec3(1).add(lt).add(vec3(1.5, 1.3, 0.4).mul(pt)), isLeaf));
@@ -467,6 +475,13 @@ export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map
       if (leafRelief) spec = spec.mul(texture(leafRelief, vec2(L.x.mul(0.5).add(0.5), saturate(L.y))).z);
     }
   }
+  if (life) {
+    const vc = attribute('color', 'vec3');
+    base = plantLifeTint(life, base, vc, patch);
+    leaf = base.mul(vc);
+    m.roughnessNode = mix(m.roughnessNode ?? float(rough), float(0.95), plantLifeDry());
+    if (spec) spec = spec.mul(float(1).sub(plantLifeDry()));
+  }
   const [color, emissive] = wet(base);
   m.colorNode = color;
   // Caustic light and the water's own scatter in `emissive` were computed on a white base: the caustic part must
@@ -478,7 +493,9 @@ export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map
   const facing = dot(normalWorld, vec3(0, 1, 0));
   const back = saturate(facing.mul(-0.7).add(0.35));
   const glow = sat.mul(vec3(1.0, 1.1, 0.7)).mul(U.daylight.mul(0.16).add(0.02)).mul(back.mul(0.8).add(0.3));
-  m.emissiveNode = spec ? tinted.add(glow.mul(color)).add(vec3(1, 0.98, 0.92).mul(spec)) : tinted.add(glow.mul(color));
+  // (a yellow or brown leaf on a dark green vertex colour is many times that colour: the glow must not be)
+  const lit = life ? min(color, vec3(1.5)) : color;
+  m.emissiveNode = spec ? tinted.add(glow.mul(lit)).add(vec3(1, 0.98, 0.92).mul(spec)) : tinted.add(glow.mul(lit));
   return m;
 }
 

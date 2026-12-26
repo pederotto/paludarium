@@ -32,8 +32,6 @@ const MODELS = {
   rock_moss_set_02: [0.3, 512],
   rock_face_01: [0.3, 512],
   root_cluster_01: [0.2, 512],
-  fern_02: [1, 512],
-  weed_plant_02: [0.6, 512],
   tree_stump_01: [0.12, 512],
   dead_tree_trunk: [0.06, 512],
 };

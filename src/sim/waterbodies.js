@@ -405,7 +405,7 @@ export class WaterBodies {
     }
     for (const p of W.plants.list) {
       const sp = PLANTS[p.id];
-      if (!sp) continue;
+      if (!sp || p.dead) continue;     // (a dead one takes nothing up)
       const hab = sp.habitat;
       let use = 0;
       if (hab === 'aquatic' || hab === 'floating') use = p.grown * p.scale * (hab === 'floating' ? 1.6 : 1);

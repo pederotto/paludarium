@@ -431,7 +431,8 @@ export class World {
     this.water.load(o.water);
     for (const p of o.plants) {
       if (!PLANTS[p.id] || this.plants.hold(p)) continue;
-      this.plants.add(p.id, new THREE.Vector3(...p.pos), { normal: new THREE.Vector3(...p.n), surface: p.s, rot: p.r, scale: p.sc, grown: p.g, health: p.h, variant: p.v, bloom: p.b });
+      const q = this.plants.add(p.id, new THREE.Vector3(...p.pos), { normal: new THREE.Vector3(...p.n), surface: p.s, rot: p.r, scale: p.sc, grown: p.g, health: p.h, variant: p.v, bloom: p.b, life: p.l ?? null, dead: p.d ?? 0 });
+      if (q && p.sp) q.spent = p.sp;
     }
     for (const a of o.animals) {
       // (B3) salamander young saved as frog tadpoles before larvae existed load as larvae (SPECIES.larva.from lists the parents)

@@ -6,6 +6,8 @@ import * as THREE from 'three/webgpu';
 const PENDING = [];
 // resolves when every map asked for so far has arrived (tools/bake-portraits.mjs waits for it: an unloaded map reads as transparent)
 export const plantMapsReady = () => Promise.all(PENDING);
+// starts the loading of the maps in a plant's material options
+export function plantMapsStart(o) { for (const v of Object.values(o ?? {})) v?.userData?.start?.(); }
 const BAKED = typeof document !== 'undefined' && typeof createImageBitmap === 'function' ? {} : null;
 export function plantLeafMap(id, part) {   // part: 'leaf' | 'relief' | 'tint'; null in node (the unit tests): the plant then keeps its vertex colours
   if (!BAKED) return null;
@@ -15,8 +17,9 @@ export function plantLeafMap(id, part) {   // part: 'leaf' | 'relief' | 'tint'; 
   tx.colorSpace = THREE.NoColorSpace; tx.flipY = false; tx.generateMipmaps = true; tx.anisotropy = 4;
   tx.wrapS = tx.wrapT = THREE.ClampToEdgeWrapping; tx.magFilter = THREE.LinearFilter; tx.minFilter = THREE.LinearMipmapLinearFilter;
   const base = new URL(`${import.meta.env?.BASE_URL ?? './'}assets/plants/`, location.href);
-  PENDING.push(new Promise((res) => new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-    .load(new URL(`${key}.webp`, base).href, (bmp) => { tx.image = bmp; tx.needsUpdate = true; res(); }, undefined, (e) => { console.warn('plant map', key, e); res(); })));
+  // (asked for when the plant is first needed, plantMapsStart: a game that grows six kinds does not fetch the pictures of fifty)
+  tx.userData.start = () => { tx.userData.start = null; PENDING.push(new Promise((res) => new THREE.ImageBitmapLoader().setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+    .load(new URL(`${key}.webp`, base).href, (bmp) => { tx.image = bmp; tx.needsUpdate = true; res(); }, undefined, (e) => { console.warn('plant map', key, e); res(); }))); };
   return (BAKED[key] = tx);
 }
 

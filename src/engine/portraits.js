@@ -166,7 +166,7 @@ export class Portraits {
     bb.min.multiplyScalar(s); bb.max.multiplyScalar(s);
     bb.translate(new THREE.Vector3(0, 300, 0));
     // A flowering plant's heads stand above its leaves: frame them too.
-    if (sp.flower) {
+    if (sp.flower?.build) {
       this.plants.drawFlowers(id);
       const fg = this.plants.flowerSrc[id];
       if (fg) {

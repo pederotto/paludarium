@@ -32,7 +32,7 @@ const MAY = {
 // plant tables that live beside the entities. Splitting views from models would pay these down.
 const KNOWN = [
   'sim/plants.js -> render/geo.js', 'sim/plants.js -> render/shaders.js', 'sim/plants.js -> render/assets.js', 'sim/plants.js -> render/flowers.js',
-  'sim/flowering.js -> render/geo.js',
+  'sim/flowering.js -> render/geo.js', 'sim/foliage.js -> render/geo.js', 'sim/plants.js -> render/blossom.js',   // (plant bodies: split out of sim/plants.js, 26 Dec 2026)
   'sim/terrain.js -> render/shaders.js',
   'sim/sim.js -> render/fruit.js', 'sim/sim.js -> render/uniforms.js',
   'sim/world.js -> render/water.js',

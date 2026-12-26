@@ -29,11 +29,7 @@ const jobs = [
   // (mossy_rock.jpg now comes from Poly Haven; see import-polyhaven.mjs)
   // (ground/moss.jpg, the lawn tinted as moss, is retired: tools/ground/build.mjs draws the moss)
   [G('rock2_albedo.png'), 'ground/bark.jpg', 512, 'jpg'],
-  // Leaf cards (alpha) → PNG.
-  [L('fern_albedo.png'), 'cards/fern.png', 512, 'png'],
-  [L('cattail_reed_card.png'), 'cards/cattail.png', 512, 'png'],
-  [L('grass_tuft.png'), 'cards/grass_tuft.png', 256, 'png'],
-  [L('bilberry_albedo.png'), 'cards/bilberry.png', 512, 'png'],
+  // (The leaf cards fern, cattail, grass_tuft and bilberry are no longer used: art-src/raw/retired-plants/cards, 26 Dec 2026.)
 ];
 
 (async () => {

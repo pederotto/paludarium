@@ -26,7 +26,7 @@
 
 Photoscanned models and textures from [Poly Haven](https://polyhaven.com), all CC0 (public domain). Poly Haven isn't reachable from every network, so they were taken from the public mirror in [JimLiu/taohuayuan](https://github.com/JimLiu/taohuayuan) (`assets-src/polyhaven`) and optimised by `tools/import-polyhaven.mjs`.
 
-- Models in `assets/models/`: rock_moss_set_01, rock_moss_set_02, rock_face_01, root_cluster_01, fern_02, weed_plant_02, tree_stump_01, dead_tree_trunk.
+- Models in `assets/models/`: rock_moss_set_01, rock_moss_set_02, rock_face_01, root_cluster_01, tree_stump_01, dead_tree_trunk. (fern_02 and weed_plant_02 were retired on 26 Dec 2026, kept in `art-src/raw/retired-plants/`: the fern's cut-out had been lost, and the weed is a dock, not a creeping jenny.)
 - Textures in `assets/ground/`: clean_pebbles (sand), forest_ground_04 (soil), mossy_rock (rock), lichen_rock (dark stone, spires), cliff_side (spires), forrest_ground_01, brown_mud_leaves_01.
 
 ## Assets and code from SeedThree
@@ -34,6 +34,8 @@ Photoscanned models and textures from [Poly Haven](https://polyhaven.com), all C
 [SeedThree](https://github.com/SkyeShark/SeedThree) by SkyeShark, MIT License, Copyright (c) 2026 SkyeShark.
 
 Textures, resized to 256–512 px by `tools/import-seedthree.cjs`:
+
+(Since 26 Dec 2026 the four `cards/` pictures are kept in `art-src/raw/retired-plants/cards/`; the game uses `fern.png` alone, straightened into the leaf maps `assets/plants/lady-*.webp` of both ferns by `art-src/plants/leafpaint.py`.)
 
 | File here | SeedThree source |
 |---|---|
@@ -112,3 +114,5 @@ New species and plants (run "sets", 7 Oct 2026): the 8 animals and 11 plants of 
 Models provided by the project owner, Peder Winterniz, 2026-10-08: generated textured models (Meshy, from the owner's prompts), 0.2 to 2.3 million triangles each. The originals are kept unchanged outside git (some are over 90 MB) in `art-src/drop/landscape/{rock,wood}/`, `plants/`, `flowers/`, `aquatic-plants/` and `cacti-succulents/`, catalogued in `art-src/drop/CATALOG.md`. What the game serves is derived from them: low-poly meshes with a freshly unwrapped UV layout and colour (and normal) maps BAKED from the full model (`art-src/meshy/bake_lowpoly.py`, headless Blender; `tools/meshy-decor.mjs`, `tools/meshy-piece.mjs`), packed by `tools/compress-models.mjs`: the rocks, logs and driftwood in `public/assets/models/{mesa_*,redcliff_*,pillar_*,arch_*,limestone_*,scatter_*,bigrock,fallenlog_*,driftwood_*,hollowlog,logpile,branch}.glb` (pieces of `sim/decor.js`) and the plants in `public/assets/models/plant_*.glb` (hosta, royal fern, crimson moon fern, parrot heliconia, hibiscus, forest ginger, trillium, bulrush, lotus, water lilies; `sim/plants.js`).
 Ground textures in the game (`public/assets/ground/g_*.webp`, 25 Dec 2026) are made by `tools/ground/build.mjs`: the sands grain by grain in code, the others from the photographs credited above (Poly Haven, CC0: forest_ground_04, mossy_rock, lichen_rock, cliff_side; SeedThree, MIT: soil, gravel, rock), recoloured. They replace thirteen older ones, kept in `art-src/ground-retired/` and no longer served: `{desert_sand,quartz_sand,dry_earth,red_earth,mud_dark,litter_forest,scree_*,sandstone,limestone,redrock,darkrock}.jpg`, tileable 512 px pictures cut and toned from the colour maps of the same generated models by `tools/bake-ground.py` (the maps are mosaics of flat colour patches generated with the models: no photograph and no third-party picture is in them). Palettes per climate: `src/content/ground.js`.
 The moss (`g_moss_cushion.webp`, `src/render/moss.js`, `src/sim/moss.js`) is our own drawing and code; the idea of shoots near the lens over a flat mat, in distance tiers, is from WeedsJS `createSurfaceCover` (maxliebscher, MIT).
+
+Leaf maps `public/assets/plants/{ginger,pinna,lace,crimson,sword,javafern,anubias,small,fig,monstera}-*.webp` (26 Dec 2026) are painted by `art-src/plants/leafpaint.py`: no photograph in them (except `lady`, from SeedThree's fern picture, above). The bodies of forest ginger, royal fern and crimson moon fern are built in code after Peder Winterniz's models (kept in `art-src/raw/retired-plants/`).

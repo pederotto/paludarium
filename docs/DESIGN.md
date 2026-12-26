@@ -90,6 +90,19 @@ How walking animals deal with what is in the tank (the route planner and layered
 
 The premade terrariums (what a set is, the audit and its tests, the knobs of the layouts, the new species and plants, the canyon and the highland, what is not measured): `docs/PREMADE_SETS.md`.
 
+### The life of plants (26 Dec 2026)
+
+A plant is a set of **organs** (a leaf with its stalk, a frond, a cane), and every organ has its own age. `util/plantlife.js` holds the table of real lifetimes per species with their sources (guesses marked `est`) and the pure functions; `render/plantlife.js` repeats `organLook` in the vertex shader; `sim/plants.js` steps one clock per plant.
+
+* **Time is squeezed once**: one game day is `PLANT_DAYS` = 30 days of plant life, for leaves, flowers (`bloomDays`, with floors so a three-day flower can be seen) and rot (`ROT_DAYS`). Never give a species a rate in game days.
+* **A leaf** unrolls small and pale from the heart, stands, yellows from the tip in, browns, sags and falls; the next one takes its slot. A seedling has few leaves (`presence`), not a tiny copy of all. A weak plant gives up its oldest leaves first.
+* **A death is not a disappearance**: `p.dead` runs 0 to 1 while the plant stands brown, sinks and rots; it takes nothing from water or air; at the end it goes to the humus. Bromeliads flower once (`p.spent`): the mother fades while her pup grows.
+* **Flowers**: the shared flower heads as before (`sim/bloom.js`); a flower stem built between `b.scape()` and `b.scape(false)` is there only in bloom, and a species may have a `flower.cycle` without a head of its own (cattail, silvergrass, Heliconia, bilberry). In a scanned plant `render/blossom.js` finds the flowers by the colour of the texture (`flower.blossom`).
+* **On the card**: `organ` (vec4 a vertex: pivot, and direction, slope, phase and rank packed in 23 bits) shares one interleaved buffer with `sway` and `leaf`; `iLife` (vec4 a plant) stands where the instance colour was: still 8 vertex buffers. The leaf is moved in `setupPosition`, before the instance matrix (a `positionNode` runs after it), in an `Fn(..., 'void')` (without the type three drops it without a word).
+* **Bodies** are built in `sim/foliage.js` (`blade`, `shapedLeaf`, `frond`, `cane`, `runner`, `tuft`): curved sheets with a keel, a cup and a wavy margin, never flat strips. Both small ferns wear one real frond (`lady`, from SeedThree's MIT picture) on a curved sheet each: finer than cut pinnae and a quarter of the triangles. `weld` shares corners between triangles (a third of the vertex work). `shadeInside` bakes the darkness of the heart into the vertex colours once. Painted leaf maps: `art-src/plants/leafpaint.py`, fetched when the first plant that wears them is needed. `b.size(k)` keeps a rebuilt plant to the reach of the old one, or the premade sets lose plants.
+
+Check with `tools/steps/plant-gallery.mjs` (every species, or one through `STATES`) and `tools/steps/plant-life.mjs` (a tank run for weeks: lives, blooms, deaths, a save there and back); `tests/plantlife.test.mjs`.
+
 ## Game
 
 `Career` holds funds, reputation, rank, unlocks and stats; `market` prices animals and plants and pays for sales; `commissions` are goals with a hold-time; `curator` scores a tank against a real biotope; `tutorial` is a scripted guide; `events` are random incidents; `vacation` fast-forwards the tank unattended. Saves go to IndexedDB (slots, portfolio of tanks).

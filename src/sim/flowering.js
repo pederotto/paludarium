@@ -58,11 +58,12 @@ function faceOf(dir, face = UP) {
 
 // A curved sheet (leaf, petal, sepal, bract) from `base` along `dir`, its upper face toward `face`. `rows` are the t of each
 // row of vertices (or `nv` even rows), `nu` the columns across. `curl` bends it toward its face along its length (negative:
-// away), `cup` raises the edges toward the face, `twist` turns it about its axis toward the tip, `droop` lowers it, `shift`
+// away), `keel` folds it in a V along its midrib, `wave` [amount, waves, phase] ripples its margins, `cup` raises the edges toward the face, `twist` turns it about its axis toward the tip, `droop` lowers it, `shift`
 // starts the sheet that fraction of its length behind `base` (a heart-shaped leaf on its stalk). `color(u, t)` is a hex
 // colour, a THREE.Color or a palette mask [r, g, b]. Leaf coordinates [u, t] unless `leaf` is false. 2·nu·rows triangles.
-function sheet(b, { base = V(0, 0, 0), dir, face = UP, len, width, outline = OVAL, nu = 2, nv = 4, rows = null, curl = 0, cup = 0, twist = 0, droop = 0, shift = 0, color = 0x3a6a2a, leaf = true, sway = (t) => t }) {
+export function sheet(b, { base = V(0, 0, 0), dir, face = UP, len, width, outline = OVAL, nu = 2, nv = 4, rows = null, curl = 0, cup = 0, twist = 0, droop = 0, shift = 0, keel = 0, wave = null, color = 0x3a6a2a, leaf = true, sway = (t) => t }) {
   const { d, side, nrm } = faceOf(dir, face);
+  b.mark?.(base, base.clone().addScaledVector(d, len), leaf);
   const ts = rows ?? Array.from({ length: nv + 1 }, (_, i) => i / nv);
   const W = nu + 1, P = [], N0 = [];
   for (const t of ts) {
@@ -74,7 +75,7 @@ function sheet(b, { base = V(0, 0, 0), dir, face = UP, len, width, outline = OVA
     c.y -= droop * len * t * t;
     for (let j = 0; j <= nu; j++) {
       const u = -1 + (2 * j) / nu;
-      P.push(c.clone().addScaledVector(sd, u * hw).addScaledVector(nm, cup * u * u * hw));
+      P.push(c.clone().addScaledVector(sd, u * hw).addScaledVector(nm, (cup * u * u + keel * Math.abs(u) + (wave ? wave[0] * u * Math.abs(u) * Math.sin(t * wave[1] * 6.28 + wave[2] + u) * 2 : 0)) * hw));
     }
     N0.push(nm);
   }
@@ -100,7 +101,8 @@ function sheet(b, { base = V(0, 0, 0), dir, face = UP, len, width, outline = OVA
 // A tapering prism along `pts` (stems, pseudobulbs, scapes, flower tubes, stamens): `radii` per point, `sides` faces, the
 // rings carried along the curve without twisting. `color(t, k)`: hex, THREE.Color or a palette mask. Not a leaf.
 // 2·sides·(points - 1) triangles.
-function tube(b, pts, radii, { sides = 3, color = 0x4a6a2a, sway = (t) => t }) {
+export function tube(b, pts, radii, { sides = 3, color = 0x4a6a2a, sway = (t) => t }) {
+  b.mark?.(pts[0], pts[pts.length - 1], false);
   const n = pts.length, rings = [], norms = [];
   let s1 = null;
   for (let i = 0; i < n; i++) {
@@ -405,9 +407,9 @@ const neoLayout = once(() => {
   const ros = [{ c: V(0, 0, 0), s: 1 }, { c: V(2.9, 0, 0.9), s: 0.85 }, { c: V(-1.8, 0, 2.5), s: 0.7 }];
   for (const R of ros) {
     R.leaves = [];
-    for (let k = 0; k < 9; k++) {
-      const a = k * 2.4 + r() * 0.3, lean = 0.3 + (k / 8) * 0.25;
-      R.leaves.push({ a, dir: V(Math.cos(a) * lean, 1, Math.sin(a) * lean), len: (4.2 + r() * 1.6) * R.s, width: 0.95 * R.s, twist: (r() - 0.5) * 0.5 });
+    for (let k = 0; k < 15; k++) {
+      const a = k * 2.4 + r() * 0.3, lean = 0.2 + (k / 14) * 0.62;
+      R.leaves.push({ a, dir: V(Math.cos(a) * lean, 1, Math.sin(a) * lean), len: (3.1 + Math.sin((k / 14) * 2.4) * 1.1 + r() * 0.6) * R.s, width: 1.15 * R.s, twist: (r() - 0.5) * 0.5 });
     }
   }
   return { ros };
@@ -415,16 +417,16 @@ const neoLayout = once(() => {
 
 const guzLayout = once(() => {
   const r = rng(131), leaves = [];
-  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + r() * 0.3; leaves.push({ a, outer: true, dir: V(Math.cos(a), 0.95, Math.sin(a)), len: 8.5 + r() * 1.6, width: 1.7, droop: 0.3 }); }
-  for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + 0.5 + r() * 0.3; leaves.push({ a, outer: false, dir: V(Math.cos(a) * 0.45, 1, Math.sin(a) * 0.45), len: 6.5 + r() * 1.2, width: 1.5, droop: 0.25 }); }
+  for (let k = 0; k < 13; k++) { const a = k * 2.4 + r() * 0.3, f = 0.72 + (k / 12) * 0.5; leaves.push({ a, outer: true, dir: V(Math.cos(a) * f, 0.95 - f * 0.12, Math.sin(a) * f), len: 8.5 + r() * 1.6, width: 1.7, droop: 0.3 }); }
+  for (let k = 0; k < 8; k++) { const a = k * 2.4 + 0.5 + r() * 0.3; leaves.push({ a, outer: false, dir: V(Math.cos(a) * 0.45, 1, Math.sin(a) * 0.45), len: 6.5 + r() * 1.2, width: 1.5, droop: 0.25 }); }
   return { leaves };
 });
 
 const tillLayout = once(() => {
   const r = rng(137), leaves = [];
-  for (let k = 0; k < 24; k++) {
-    const age = k / 23, a = k * 2.4 + r() * 0.2, spread = 0.3 + 0.9 * age;
-    leaves.push({ a, dir: V(Math.cos(a) * spread, 1 - 0.25 * age, Math.sin(a) * spread), len: 2.2 + 1.8 * age + r() * 0.4, width: 0.55 });
+  for (let k = 0; k < 44; k++) {
+    const age = k / 43, a = k * 2.4 + r() * 0.2, spread = 0.3 + 0.9 * age;
+    leaves.push({ a, dir: V(Math.cos(a) * spread, 1 - 0.45 * age, Math.sin(a) * spread), len: 1.9 + 0.7 * age + r() * 0.4, width: 0.42 });
   }
   return { leaves };
 });
@@ -432,6 +434,7 @@ const tillLayout = once(() => {
 const sinnLayout = once(() => {
   const r = rng(139), leaves = [], stalks = [];
   for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2 + r() * 0.4; leaves.push({ a, len: 1.5 + r() * 0.4, width: 1.15 + r() * 0.15 }); }
+  for (let k = 0; k < 6; k++) leaves.push({ a: k * 2.4 + 0.3, len: 1.25 - k * 0.1, width: 1.0 - k * 0.07, up: 0.35 + k * 0.12 });
   for (let k = 0; k < 3; k++) {
     const a = (k / 3) * Math.PI * 2 + 0.5 + r() * 0.5, out = V(Math.cos(a), 0, Math.sin(a)), h = 2.6 + r() * 0.6;
     const pts = [out.clone().multiplyScalar(0.1).add(V(0, 0.1, 0)), out.clone().multiplyScalar(0.3).add(V(0, h * 0.55, 0)), out.clone().multiplyScalar(0.9).add(V(0, h, 0))];
@@ -443,22 +446,22 @@ const sinnLayout = once(() => {
 // Columnea: trailing stems with pairs of small leaves; the flowers come singly from the leaf axils.
 const colLayout = once(() => {
   const r = rng(149), stems = [], nodes = [];
-  for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * Math.PI * 2 + 0.4 + r() * 0.4, out = V(Math.cos(a), 0, Math.sin(a)), L = 9 + r() * 2.5;
+  for (let k = 0; k < 9; k++) {
+    const a = (k < 4 ? k / 4 : (k - 3.5) / 5) * Math.PI * 2 + 0.4 + r() * 0.4, out = V(Math.cos(a), 0, Math.sin(a)), L = 9 + r() * 2.5;
     const pts = [];
     for (let i = 0; i <= 6; i++) { const s = i / 6; pts.push(out.clone().multiplyScalar(0.2 + L * s).add(V(0, 0.3 + 1.6 * Math.sin(Math.PI * s * 0.7) - 3.2 * s * s, 0))); }
     stems.push({ a, out, pts });
     for (let i = 1; i <= 6; i++) nodes.push({ k, i, p: pts[i], out });
   }
-  const flowers = nodes.filter((n) => n.i === 3 || (n.i === 5 && n.k % 2 === 0));
+  const flowers = nodes.filter((n) => (n.i === 3 && n.k < 6) || (n.i === 5 && n.k % 2 === 0)).slice(0, 12);
   return { stems, flowers };
 });
 
 // Begonia foliosa: arching stems with two rows of tiny leaves; small nodding flowers near the tips.
 const begLayout = once(() => {
   const r = rng(151), stems = [];
-  for (let k = 0; k < 4; k++) {
-    const a = (k / 4) * Math.PI * 2 + r() * 0.5, out = V(Math.cos(a), 0, Math.sin(a)), L = 9 + r() * 2.5;
+  for (let k = 0; k < 10; k++) {
+    const a = (k < 4 ? k / 4 : k * 0.382) * Math.PI * 2 + r() * 0.5, out = V(Math.cos(a), 0, Math.sin(a)), L = 9 + r() * 2.5;
     const pts = [];
     for (let i = 0; i <= 5; i++) { const s = i / 5; pts.push(out.clone().multiplyScalar(0.15 + L * 0.5 * s * s + L * 0.12 * s).add(V(0, L * (1.05 * s - 0.55 * s * s), 0))); }
     stems.push({ a, out, pts, L });
@@ -477,7 +480,7 @@ function along(pts, s) {
 function blushNest(b, { bracts, blen, bw, spread = 0.55, flowers, ring, fy, plen = 0.35 }) {
   for (let k = 0; k < bracts; k++) {
     const a = (k / bracts) * Math.PI * 2 + 0.2;
-    sheet(b, { base: V(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12), dir: V(Math.cos(a) * spread, 1, Math.sin(a) * spread), face: V(-Math.cos(a), 0.4, -Math.sin(a)), len: blen, width: bw, outline: STRAP, nu: 1, rows: [0, 0.5, 1], curl: -0.08, color: (u, t) => M(1, 0.12 * t, 0) });
+    sheet(b, { base: V(Math.cos(a) * 0.12, 0, Math.sin(a) * 0.12), dir: V(Math.cos(a) * spread, 1, Math.sin(a) * spread), face: V(-Math.cos(a), 0.4, -Math.sin(a)), len: blen * (0.85 + 0.3 * ((k * 0.618) % 1)), width: bw, outline: STRAP, nu: 2, rows: [0, 0.25, 0.5, 0.75, 1], cup: 0.4, keel: 0.1, curl: -0.18, color: (u, t) => M(1, 0.12 * t, 0) });
   }
   for (let f = 0; f < flowers; f++) {
     const a = f === 0 ? 0 : (f / (flowers - 1)) * Math.PI * 2, rr = f === 0 ? 0 : ring;
@@ -518,7 +521,7 @@ export const FLOWERING = {
         sheet(b, { base: l.base, dir: l.dir, face: V(-Math.cos(l.a), 0.6, -Math.sin(l.a)), len: l.len, width: l.width, outline: ORCHID_LEAF.masdevallia.env, nu: 2, rows: ORCHID_LEAF.masdevallia.rows, cup: 0.4, droop: 0.06, twist: 0.25,
           color: (u, t) => (t < 0.28 ? lc(0x6f7f3c, 0x2f5a26, t / 0.28) : lc(0x2f5a26, 0x3e7330, (t - 0.28) / 0.72)) });
       }
-      for (const s of L.stalks) tube(b, s.pts, [0.07, 0.055, 0.04], { sides: 3, color: (t) => lc(0x6a7a3a, 0x7a6a40, t) });
+      b.scape(); for (const s of L.stalks) tube(b, s.pts, [0.07, 0.055, 0.04], { sides: 3, color: (t) => lc(0x6a7a3a, 0x7a6a40, t) }); b.scape(false);
       return b.build();
     },
     get material() { return MASD_MAT(); },
@@ -554,7 +557,7 @@ export const FLOWERING = {
         sheet(b, { base: l.base, dir: l.dir, face: V(-Math.cos(l.a), 0.6, -Math.sin(l.a)), len: l.len, width: l.width, outline: ORCHID_LEAF.dracula.env, nu: 2, rows: ORCHID_LEAF.dracula.rows, cup: 0.4, droop: 0.42,
           color: (u, t) => lc(0x6a8a3c, 0x447a30, sstep(0, 0.25, t)).lerp(new THREE.Color(0x5a8e3a), t * 0.6) });
       }
-      for (const s of L.stalks) tube(b, s.pts, [0.07, 0.055, 0.045], { sides: 3, color: (t) => lc(0x5a6a34, 0x6a5a3a, t) });
+      b.scape(); for (const s of L.stalks) tube(b, s.pts, [0.07, 0.055, 0.045], { sides: 3, color: (t) => lc(0x5a6a34, 0x6a5a3a, t) }); b.scape(false);
       return b.build();
     },
     get material() { return DRAC_MAT(); },
@@ -698,7 +701,7 @@ export const FLOWERING = {
         for (const l of B.leaves) sheet(b, { base: B.top, dir: l.dir, face: UP, len: l.len, width: l.width, outline: ORCHID_LEAF.cuthbertsonii.env, nu: 2, rows: ORCHID_LEAF.cuthbertsonii.rows, cup: 0.3, droop: 0.12,
           color: (u, t) => lc(lc(0x183616, 0x234c22, t), 0x5a2a1c, l.red < 0.45 ? 0.4 * Math.abs(u) + 0.25 * (1 - t) : 0.12 * Math.abs(u)), sway: (t) => 0.3 + 0.7 * t });
       }
-      for (const s of L.stalks) tube(b, s.pts, [0.045, 0.035], { sides: 3, color: (t) => lc(0x5a6a30, 0x8a4a3a, t) });
+      b.scape(); for (const s of L.stalks) tube(b, s.pts, [0.045, 0.035], { sides: 3, color: (t) => lc(0x5a6a30, 0x8a4a3a, t) }); b.scape(false);
       return b.build();
     },
     get material() { return CUTH_MAT(); },
@@ -734,8 +737,8 @@ export const FLOWERING = {
       for (const R of ros.slice(1)) tube(b, [V(0, 0.15, 0), ros[0].c.clone().lerp(R.c, 0.5).add(V(0, 0.35, 0)), R.c.clone().add(V(0, 0.15, 0))], [0.09, 0.09, 0.09], { sides: 3, color: 0x7a6a3a, sway: () => 0 });
       for (const R of ros) {
         for (const l of R.leaves) {
-          sheet(b, { base: R.c.clone().add(V(Math.cos(l.a) * 0.25 * R.s, 0, Math.sin(l.a) * 0.25 * R.s)), dir: l.dir, face: V(-Math.cos(l.a), 0.3, -Math.sin(l.a)), len: l.len, width: l.width, outline: STRAP, nu: 1, nv: 4, droop: 0.12, twist: l.twist,
-            color: (u, t) => (t < 0.3 ? lc(0xa8b47a, 0x3f6e2a, t / 0.3) : lc(0x3f6e2a, 0x7a2a3a, ((t - 0.3) / 0.7) * 0.85)) });
+          sheet(b, { base: R.c.clone().add(V(Math.cos(l.a) * 0.25 * R.s, 0, Math.sin(l.a) * 0.25 * R.s)), dir: l.dir, face: V(-Math.cos(l.a), 0.3, -Math.sin(l.a)), len: l.len, width: l.width, outline: STRAP, nu: 4, nv: 7, cup: 0.42, curl: -0.16, droop: 0.05, twist: l.twist * 0.6, wave: [0.05, 5, l.a],
+            color: (u, t) => (Math.abs(u) > 0.9 ? lc(0x7e9448, 0xa8505a, t) : t < 0.3 ? lc(0xb8c48a, 0x5a8c3a, t / 0.3) : lc(0x5a8c3a, 0x96424c, Math.pow((t - 0.3) / 0.7, 1.7) * 0.85)) });
         }
       }
       return b.build();
@@ -768,7 +771,7 @@ export const FLOWERING = {
     build() {
       const b = new Builder();
       for (const l of guzLayout().leaves) {
-        sheet(b, { base: V(Math.cos(l.a) * 0.3, 0, Math.sin(l.a) * 0.3), dir: l.dir, face: V(-Math.cos(l.a), 0.6, -Math.sin(l.a)), len: l.len, width: l.width, outline: STRAP, nu: l.outer ? 2 : 1, nv: 4, cup: l.outer ? 0.2 : 0, droop: l.droop,
+        sheet(b, { base: V(Math.cos(l.a) * 0.3, 0, Math.sin(l.a) * 0.3), dir: l.dir, face: V(-Math.cos(l.a), 0.6, -Math.sin(l.a)), len: l.len, width: l.width, outline: STRAP, nu: 4, nv: 9, cup: 0.34, droop: l.droop * 1.5, curl: 0.1, wave: [0.05, 3, l.a], twist: Math.sin(l.a * 7) * 0.25,
           color: (u, t) => (t < 0.2 ? lc(0xa8b878, 0x3c7a2c, t / 0.2) : lc(0x3c7a2c, 0x5a9a3a, (t - 0.2) / 0.8)) });
       }
       return b.build();
@@ -778,11 +781,11 @@ export const FLOWERING = {
       build(b) {
         // The scape, clothed in bracts, then three whorls of bright bracts in a star, the inner ones shorter and more upright,
         // and the small white flowers peeping out at the top.
-        tube(b, [V(0, 0, 0), V(0, 3, 0), V(0, 5.4, 0)], [0.35, 0.3, 0.25], { sides: 4, color: () => M(1, 0, 0), sway: (t) => t * 0.5 });
-        for (const [y, n, out, len, w, a0, acc] of [[3.6, 6, 1, 4.4, 1.3, 0, 0], [4.5, 6, 0.8, 3.3, 1.1, 0.5, 0.15], [5.2, 5, 0.45, 2, 0.8, 0.2, 0.35]]) {
+        tube(b, [V(0, 0, 0), V(0, 3, 0), V(0, 5.4, 0)], [0.3, 0.27, 0.22], { sides: 6, color: () => M(1, 0, 0), sway: (t) => t * 0.5 });
+        for (const [y, n, out, len, w, a0, acc] of [[2.6, 5, 0.9, 3.4, 1.1, 0.8, 0], [3.4, 6, 1, 4.4, 1.35, 0, 0], [4.1, 6, 0.9, 3.8, 1.25, 0.5, 0.08], [4.7, 6, 0.68, 2.9, 1.05, 0.1, 0.18], [5.2, 5, 0.4, 2, 0.85, 0.4, 0.35]]) {
           for (let k = 0; k < n; k++) {
             const a = (k / n) * Math.PI * 2 + a0;
-            sheet(b, { base: V(Math.cos(a) * 0.25, y, Math.sin(a) * 0.25), dir: V(Math.cos(a) * out, 0.6 + (1 - out), Math.sin(a) * out), face: V(-Math.cos(a), 0.6, -Math.sin(a)), len, width: w, outline: STRAP, nu: 1, rows: [0, 0.5, 1], curl: -0.15 * out,
+            sheet(b, { base: V(Math.cos(a) * 0.25, y, Math.sin(a) * 0.25), dir: V(Math.cos(a) * out, 0.6 + (1 - out), Math.sin(a) * out), face: V(-Math.cos(a), 0.6, -Math.sin(a)), len, width: w, outline: STRAP, nu: 2, rows: [0, 0.22, 0.45, 0.68, 0.86, 1], cup: 0.4, keel: 0.15, curl: -0.3 * out,
               color: (u, t) => M(1 - acc - 0.6 * sstep(0.6, 1, t) * (1 - acc), acc + 0.6 * sstep(0.6, 1, t) * (1 - acc), 0) });
           }
         }
@@ -813,7 +816,7 @@ export const FLOWERING = {
     build() {
       const b = new Builder();
       for (const l of tillLayout().leaves) {
-        sheet(b, { base: V(Math.cos(l.a) * 0.12, 0, Math.sin(l.a) * 0.12), dir: l.dir, face: V(-Math.cos(l.a), 0.4, -Math.sin(l.a)), len: l.len, width: l.width, outline: TRI, nu: 1, nv: 3, curl: 0.22,
+        sheet(b, { base: V(Math.cos(l.a) * 0.12, 0, Math.sin(l.a) * 0.12), dir: l.dir, face: V(-Math.cos(l.a), 0.4, -Math.sin(l.a)), len: l.len, width: l.width, outline: TRI, nu: 2, nv: 6, keel: 0.4, curl: -0.28 + 0.4 * Math.sin(l.a * 3), twist: Math.sin(l.a * 5) * 0.5,
           color: (u, t) => (t < 0.3 ? lc(0xc8d0b0, 0x8aa088, t / 0.3) : lc(0x8aa088, 0xa8b8a0, (t - 0.3) / 0.7)) });
       }
       return b.build();
@@ -857,20 +860,20 @@ export const FLOWERING = {
     build() {
       const b = new Builder(), L = sinnLayout();
       for (const l of L.leaves) {
-        sheet(b, { base: V(Math.cos(l.a) * 0.15, 0.05, Math.sin(l.a) * 0.15), dir: V(Math.cos(l.a), 0.22, Math.sin(l.a)), face: UP, len: l.len, width: l.width, outline: OVAL, nu: 2, rows: [0, 0.35, 0.7, 1], cup: 0.2, droop: 0.12,
+        sheet(b, { base: V(Math.cos(l.a) * 0.15, 0.05, Math.sin(l.a) * 0.15), dir: V(Math.cos(l.a), l.up ?? 0.22, Math.sin(l.a)), face: UP, len: l.len, width: l.width, outline: OVAL, nu: 4, nv: 7, cup: 0.2, keel: 0.14, droop: 0.2, wave: [0.12, 3, l.a * 3],
           color: (u, t) => lc(0x3a6a30, 0x4a7a38, t) });
       }
-      for (const s of L.stalks) tube(b, s.pts, [0.05, 0.045, 0.04], { sides: 3, color: (t) => lc(0x6a6a3a, 0x8a5a4a, t) });
+      b.scape(); for (const s of L.stalks) tube(b, s.pts, [0.05, 0.045, 0.04], { sides: 3, color: (t) => lc(0x6a6a3a, 0x8a5a4a, t) }); b.scape(false);
       return b.build();
     },
     material: DICOT_MAT,
     flower: {
       build(b) {
         // A slipper-shaped corolla tube opening into five rounded lobes (the lower ones larger), lined at the throat.
-        tube(b, [V(0, 0, 0), V(0, 0.6, 0.05), V(0, 1.1, 0.08)], [0.12, 0.28, 0.34], { sides: 5, color: (t) => M(1 - 0.35 * t, 0, 0.35 * t), sway: () => 0 });
+        tube(b, [V(0, 0, 0), V(0, 0.6, 0.05), V(0, 1.1, 0.08)], [0.12, 0.28, 0.34], { sides: 9, color: (t) => M(1 - 0.35 * t, 0, 0.35 * t), sway: () => 0 });
         for (let k = 0; k < 5; k++) {
           const th = (k / 5) * Math.PI * 2, low = Math.cos(th) < 0;
-          sheet(b, { base: V(Math.sin(th) * 0.3, 1.1, 0.08 + Math.cos(th) * 0.3), dir: V(Math.sin(th), 0.25, Math.cos(th)), face: V(-Math.sin(th) * 0.2, 1, -Math.cos(th) * 0.2), len: low ? 0.58 : 0.48, width: 0.55, outline: ROUND, nu: 2, rows: [0, 0.45, 1], cup: 0.1,
+          sheet(b, { base: V(Math.sin(th) * 0.3, 1.1, 0.08 + Math.cos(th) * 0.3), dir: V(Math.sin(th), 0.25, Math.cos(th)), face: V(-Math.sin(th) * 0.2, 1, -Math.cos(th) * 0.2), len: low ? 0.58 : 0.48, width: 0.6, outline: ROUND, nu: 2, rows: [0, 0.3, 0.6, 0.85, 1], cup: 0.18, curl: -0.25,
             color: (u, t) => { const thr = 1 - sstep(0.1, 0.35, t), line = Math.abs(u) < 0.4 && t < 0.6 ? 0.45 : 0; return M((1 - thr) * (1 - line), line * (1 - thr), thr); } });
         }
       },
@@ -901,11 +904,12 @@ export const FLOWERING = {
       for (const s of stems) {
         const side = new THREE.Vector3().crossVectors(UP, s.out).normalize();
         b.ribbon(s.pts, s.pts.map((_, i) => 0.2 - i * 0.015), side, { color: (t) => lc(0x5a4a2a, 0x4a6a2c, t) });
-        for (let i = 1; i < s.pts.length; i++) {
-          const { p, t: tg } = along(s.pts, i / (s.pts.length - 1)), ll = 1.45 - i * 0.06;
+        const NN = 13;
+        for (let j = 1; j <= NN; j++) {
+          const i = (j / NN) * 6, { p, t: tg } = along(s.pts, j / NN), ll = (1.5 - i * 0.08) * (j % 2 ? 1 : 0.86);
           for (const sd of [-1, 1]) {
-            sheet(b, { base: p, dir: side.clone().multiplyScalar(sd).addScaledVector(tg, 0.45).add(V(0, 0.45, 0)), face: UP, len: ll, width: ll * 0.62, outline: OVAL, nu: 1, rows: [0, 0.5, 1], cup: 0.15,
-              color: (u, t) => lc(0x284c22, 0x35602a, t), sway: (t) => (i / 6) * (0.8 + 0.2 * t) });
+            sheet(b, { base: p, dir: side.clone().multiplyScalar(sd).addScaledVector(tg, 0.45).add(V(0, 0.45, 0)), face: UP, len: ll, width: ll * 0.62, outline: OVAL, nu: 2, rows: [0, 0.3, 0.65, 1], cup: 0.2, keel: 0.12, droop: 0.12,
+              color: (u, t) => lc(0x2c5626, 0x44743a, t), sway: (t) => (i / 6) * (0.8 + 0.2 * t) });
           }
         }
       }
@@ -950,10 +954,10 @@ export const FLOWERING = {
       for (const s of stems) {
         const side = new THREE.Vector3().crossVectors(UP, s.out).normalize();
         b.ribbon(s.pts, s.pts.map((_, i) => 0.16 - i * 0.015), side, { color: (t) => lc(0x8a4a3a, 0x6a5a30, t) });
-        for (let k = 0; k < 9; k++) {
-          const u = 0.12 + (k / 8) * 0.85, { p, t: tg } = along(s.pts, u), sd = k % 2 ? 1 : -1, ll = 1.15 - 0.35 * u;
-          sheet(b, { base: p, dir: side.clone().multiplyScalar(sd * 0.9).addScaledVector(tg, 0.55).add(V(0, 0.15, 0)), face: UP, len: ll, width: ll * 0.6, outline: OVATE, nu: 1, rows: [0, 0.5, 1], cup: 0.1,
-            color: (uu, t) => lc(0x2f6a2a, 0x3f7a30, t), sway: (t) => u * (0.8 + 0.2 * t) });
+        for (let k = 0; k < 24; k++) {
+          const u = 0.1 + (k / 23) * 0.9, { p, t: tg } = along(s.pts, u), sd = k % 2 ? 1 : -1, ll = 1.3 - 0.45 * u;
+          sheet(b, { base: p, dir: side.clone().multiplyScalar(sd * 0.9).addScaledVector(tg, 0.55).add(V(0, 0.15, 0)), face: UP, len: ll, width: ll * 0.6, outline: OVATE, nu: 2, rows: [0, 0.35, 0.7, 1], cup: 0.14, keel: 0.12, droop: 0.1,
+            color: (uu, t) => lc(0x2f6a2a, 0x57923a, t), sway: (t) => u * (0.8 + 0.2 * t) });
         }
       }
       return b.build();

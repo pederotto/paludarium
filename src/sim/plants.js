@@ -6,15 +6,18 @@ import * as THREE from 'three/webgpu';
 import { Builder, PRIM } from '../render/geo.js';
 import { rng, lerp, clamp } from '../util/math.js';
 import { plantMaterial } from '../render/shaders.js';
-import { plantLeafMap, hartstongueEnv, plantMaps } from './plant-leaves.js';
+import { FOLIAGE, blade, shapedLeaf, shadeInside, weld, hibiscusLeaves } from './foliage.js';
+import { plantLeafMap, hartstongueEnv, plantMaps, plantMapsStart, plantMapsReady } from './plant-leaves.js';
 import { MAT, TANK } from './tank.js';
 import { plantFit } from './placement.js';
 import { waterCondition, emergentBoost } from './plantpond.js';
-import { TEX, modelParts, fetchModels } from '../render/assets.js';
+import { markBlossoms, joinLeaves } from '../render/blossom.js';
+import { modelParts, fetchModels } from '../render/assets.js';
 import { FLOWERING, BROMELIAD_FLOWER, headMatrix } from './flowering.js';
 import { FlowerMesh, flowerGeometry, packRGB, packSway, FLOWER } from '../render/flowers.js';
 import { newBloom, stepBloom, bloomLook, cycleOf, dayOpen, AFTER, packBloom, unpackBloom } from './bloom.js';
 import { rand } from '../util/rng.js';
+import { lifeOf, clockRate, bloomDays, scapeOf, scapeSize, packState, packOrgan, BODY, SCAPE, PLANT_DAYS, ROT_DAYS } from '../util/plantlife.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const _seatRay = new THREE.Raycaster(), _seatO = V(0, 0, 0), _seatD = V(0, -1, 0);
@@ -22,147 +25,9 @@ const _seatRay = new THREE.Raycaster(), _seatO = V(0, 0, 0), _seatD = V(0, -1, 0
 // (plants of one kind may stand at about half of it: a clump of grass or a stand of vallisneria).
 export const PLANT_ROOM = 0.35;
 
-// Bent, tapering leaf blade from the origin along `dir`, curving down by
-// `droop`. Adds one ribbon to the builder.
-// base: where the blade starts (default the plant's origin).
-function blade(b, { dir, len, width, droop = 0.4, segs = 5, color, tip, twist = 0, flat = false, base = null }) {
-  const pts = [], widths = [], sides = [];
-  const d = dir.clone().normalize();
-  const up = V(0, 1, 0);
-  let side = new THREE.Vector3().crossVectors(up, d);
-  if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-  side.normalize();
-  for (let i = 0; i <= segs; i++) {
-    const t = i / segs;
-    const p = d.clone().multiplyScalar(len * t);
-    p.y -= droop * len * t * t;
-    if (base) p.add(base);
-    pts.push(p);
-    widths.push(width * Math.sin(Math.PI * Math.min(0.98, 0.12 + t * 0.9)) * (flat ? 1 : 1));
-    sides.push(side.clone().applyAxisAngle(d, twist * t));
-  }
-  const c0 = new THREE.Color(color), c1 = new THREE.Color(tip ?? color);
-  b.ribbon(pts, widths, sides, { color: (t) => c0.clone().lerp(c1, t), leaf: true });
-}
-
-// A flat leaf with a real outline (and holes): `outline(t)` is the half-width at t (0 base … 1 tip) as a fraction of
-// `width`; `holes` are [t, u, length, width] ellipses in leaf space (u: -0.5 … 0.5 across). The leaf runs from `base`
-// along `dir` and droops toward the tip; the midrib is darker. Used for the monstera's split leaves and the anubias.
-function shapedLeaf(b, { base = V(0, 0, 0), dir, len, width, droop = 0.2, outline, holes = [], color, tip, rib = null, n = 14, cup = 0 }) {
-  const shape = new THREE.Shape();
-  const pts = [];
-  for (let i = 0; i <= n; i++) { const t = i / n; pts.push([outline(t) * width, t * len]); }
-  shape.moveTo(0, 0);
-  for (const [u, v] of pts) shape.lineTo(u, v);
-  for (let i = n; i >= 0; i--) shape.lineTo(-pts[i][0], pts[i][1]);
-  for (const [t, u, hl, hw] of holes) {
-    const h = new THREE.Path(), cx = u * width, cy = t * len;
-    for (let k = 0; k <= 10; k++) { const a = (k / 10) * Math.PI * 2; const x = cx + Math.cos(a) * hw * width * 0.5, y = cy + Math.sin(a) * hl * len * 0.5; if (k === 0) h.moveTo(x, y); else h.lineTo(x, y); }
-    shape.holes.push(h);
-  }
-  const g = new THREE.ShapeGeometry(shape, 1);
-  const d = dir.clone().normalize();
-  let side = new THREE.Vector3().crossVectors(V(0, 1, 0), d);
-  if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
-  side.normalize();
-  const up = new THREE.Vector3().crossVectors(d, side).normalize();
-  const pa = g.attributes.position;
-  for (let i = 0; i < pa.count; i++) {
-    const u = pa.getX(i), v = pa.getY(i), t = v / len;
-    const p = base.clone().addScaledVector(d, v).addScaledVector(side, u);
-    p.y -= droop * len * t * t;
-    p.addScaledVector(up, cup * (u / width) * (u / width) * width);       // edges curl up a little
-    pa.setXYZ(i, p.x, p.y, p.z);
-  }
-  const c0 = new THREE.Color(color), c1 = new THREE.Color(tip ?? color), cr = rib != null ? new THREE.Color(rib) : null;
-  b.add(g, {
-    color: (lv) => {
-      const t = clamp(lv.clone().sub(base).dot(d) / len, 0, 1), c = c0.clone().lerp(c1, t);
-      if (cr) { const u = Math.abs(lv.clone().sub(base).dot(side)) / width; if (u < 0.05) c.lerp(cr, 0.6 * (1 - u / 0.05)); }
-      return c;
-    },
-    sway: (v) => clamp(v.distanceTo(base) / len, 0, 1),
-    // leaf coordinates: across (-1 … 1 of the outline's half width there) and along (0 base … 1 tip)
-    leaf: (lv) => { const q = lv.clone().sub(base), t = clamp(q.dot(d) / len, 0, 1); return [clamp(q.dot(side) / Math.max(1e-3, outline(t) * width), -1, 1), t]; },
-  });
-}
-
-// Leaf-card geometry for the SeedThree textures. Each card is a small grid
-// laid over the texture: `pivot` is the uv of the stem base, `tip` the uv of
-// the far end. The card runs from the base along `out`, rising at `elev`
-// radians and drooping by `droop`, so a flat fern photo becomes an arching
-// frond. Several cards merge into one geometry.
-function cardGeometry(cards) {
-  const pos = [], uvs = [], sway = [], col = [], idx = [];
-  const R = 4;
-  for (const c of cards) {
-    const [pu, pv] = c.pivot ?? [0.5, 0.02];
-    const [tu, tv] = c.tip ?? [0.5, 1];
-    const ang = Math.atan2(tu - pu, tv - pv);
-    const lenUV = Math.hypot(tu - pu, tv - pv);
-    const k = c.len / lenUV; // cm per uv unit
-    const out = (c.out ?? V(1, 0, 0)).clone().setY(0).normalize();
-    const side = c.side ?? new THREE.Vector3().crossVectors(V(0, 1, 0), out).normalize();
-    const up = V(0, 1, 0);
-    const elev = c.elev ?? Math.PI / 2;
-    const base = c.at ?? V(0, 0, 0);
-    const color = new THREE.Color(c.color ?? 0xffffff);
-    const start = pos.length / 3;
-    for (let j = 0; j <= R; j++) {
-      for (let i = 0; i <= R; i++) {
-        const gu = i / R, gv = j / R;
-        // Rotate texture space so the stem runs along +b.
-        const du = gu - pu, dv = gv - pv;
-        const a = (du * Math.cos(ang) - dv * Math.sin(ang)) * k;
-        const b = (du * Math.sin(ang) + dv * Math.cos(ang)) * k;
-        const t = clamp(b / c.len, 0, 1);
-        const p = base.clone()
-          .addScaledVector(side, a)
-          .addScaledVector(out, b * Math.cos(elev))
-          .addScaledVector(up, b * Math.sin(elev) - (c.droop ?? 0) * b * t);
-        pos.push(p.x, p.y, p.z);
-        uvs.push(gu, gv);
-        sway.push(t);
-        col.push(color.r, color.g, color.b);
-      }
-    }
-    for (let j = 0; j < R; j++) for (let i = 0; i < R; i++) {
-      const a = start + j * (R + 1) + i, b = a + 1, d = a + R + 1, e = d + 1;
-      idx.push(a, b, d, b, e, d);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setAttribute('sway', new THREE.Float32BufferAttribute(sway, 1));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  g.computeBoundingSphere();
-  return g;
-}
-
-// n vertical cards crossed around the stem (for bushy photos).
-function crossCards(n, len, opt = {}) {
-  const cards = [];
-  for (let k = 0; k < n; k++) {
-    const a = (k / n) * Math.PI;
-    cards.push({ len, out: V(Math.cos(a + Math.PI / 2), 0, Math.sin(a + Math.PI / 2)), side: V(Math.cos(a), 0, Math.sin(a)), elev: Math.PI / 2, ...opt });
-  }
-  return cardGeometry(cards);
-}
-
 export const PLANTS = {
-  fernph: {
-    name: 'Lady fern', habitat: 'land', humidity: [60, 100], light: 0.3, size: 1, modelSize: 13,
-    note: 'Photoscanned fern (Poly Haven). Loves shade and damp air.',
-    model: 'fern_02', material: { amp: 0.25, speed: 0.8 },
-  },
-  weed: {
-    name: 'Creeping jenny', habitat: 'land|emergent', humidity: [50, 100], light: 0.4, size: 1, modelSize: 9,
-    note: 'Low trailing plant (Poly Haven scan). Softens rock edges.',
-    model: 'weed_plant_02', material: { amp: 0.15, speed: 0.8 },
-  },
+  ...FOLIAGE,
+  oldfern: { ...FOLIAGE.fern, name: 'Fern (old saves)', hidden: true },
   // Generated scans (Meshy, 8 Oct 2026; tools/meshy-piece.mjs, sources in art-src/drop/). `lazy`: their models load in the background
   // once the title or a tank is up (preloadMore), and a tank that holds some asks for just those first (Game.need), as the hardscape does (sim/decor.js).
   // `model` may be a list: every mesh of every file is a variant.
@@ -170,120 +35,43 @@ export const PLANTS = {
     name: 'Hosta', habitat: 'land', humidity: [55, 100], light: 0.35, size: 1, modelSize: 20, room: 0.6, lazy: true,
     note: 'Broad cream-edged leaves and a spike of lavender flowers. Loves shade and damp ground.',
     model: 'plant_hosta', material: { amp: 0.12, speed: 0.6 },
-  },
-  royalfern: {
-    name: 'Royal fern', habitat: 'land', humidity: [60, 100], light: 0.3, size: 1, modelSize: 30, room: 0.6, lazy: true,
-    note: 'A tall shuttlecock of fronds for the damp edge of a wood or a pond.',
-    model: 'plant_royalfern', material: { amp: 0.25, speed: 0.8 },
-  },
-  crimsonfern: {
-    name: 'Crimson moon fern', habitat: 'land|wall', humidity: [65, 100], light: 0.45, size: 1, modelSize: 16, room: 0.55, lazy: true,
-    note: 'A rosette of narrow magenta leaves, like a bromeliad. Bright, humid, and no standing water in the heart of it.',
-    model: 'plant_crimsonfern', material: { amp: 0.1, speed: 0.6 },
+    flower: { blossom: { is: (r, g, b, x, y, z) => Math.hypot(x, z) < 0.09 && y > 0.56, split: 1 }, palettes: [[0xf0e8e0, 0xf0e8e0, 0xf0e8e0]], cycle: { budDays: 20, openDays: 50, fadeDays: 12, restDays: 90, season: 'any', minLight: 0.3, minHumidity: 0 }, after: 'seed' },
   },
   parrotheliconia: {
     name: 'Parrot heliconia', habitat: 'land', humidity: [70, 100], light: 0.6, size: 1, modelSize: 34, room: 0.6, lazy: true,
     note: 'Tall, paddle-leaved and bracted in yellow and orange: a plant of the clearings and creeksides of the wet tropics.',
     model: 'plant_heliconia', material: { amp: 0.15, speed: 0.7 },
+    flower: { blossom: { is: (r, g, b, x, y) => y > 0.45 && (r > g * 1.18 || b > g * 1.15), split: 2 }, palettes: [[0xf0e8e0, 0xf0e8e0, 0xf0e8e0]], cycle: { budDays: 30, openDays: 90, fadeDays: 15, restDays: 90, season: 'any', minLight: 0.45, minHumidity: 0 }, after: null },
   },
   hibiscus: {
     name: 'Hibiscus', habitat: 'land', humidity: [55, 100], light: 0.7, size: 1, modelSize: 24, room: 0.6, lazy: true,
     note: 'A shrub in flower: big pink trumpets with a red eye. Wants light and warmth.',
-    model: 'plant_hibiscus', material: { amp: 0.1, speed: 0.6 },
-  },
-  forestginger: {
-    name: 'Forest ginger', habitat: 'land', humidity: [65, 100], light: 0.4, size: 1, modelSize: 30, room: 0.55, lazy: true,
-    note: 'Leafy, upright stems of long glossy leaves: the understorey of a damp tropical forest.',
-    model: ['plant_ginger_a', 'plant_ginger_b'], material: { amp: 0.15, speed: 0.7 },
+    under: hibiscusLeaves, model: 'plant_hibiscus', material: { amp: 0.1, speed: 0.6 },
+    flower: { blossom: { is: (r, g) => r > g * 1.12, split: 9 }, palettes: [[0xf0e8e0, 0xf0e8e0, 0xf0e8e0]], cycle: { budDays: 25, openDays: 50, fadeDays: 8, restDays: 35, season: 'any', minLight: 0.5, minHumidity: 0 }, after: null },
   },
   trillium: {
     name: 'Trillium', habitat: 'land', humidity: [60, 100], light: 0.3, size: 1, modelSize: 16, room: 0.5, lazy: true,
     note: 'Three leaves and one white flower, a woodland plant of cool, damp shade.',
     model: 'plant_trillium', material: { amp: 0.1, speed: 0.6 },
+    flower: { blossom: { is: (r, g, b, x, y) => y > 0.68 || (y > 0.5 && b > 0.42 && b > g * 0.72), split: 1 }, palettes: [[0xf0e8e0, 0xf0e8e0, 0xf0e8e0]], cycle: { budDays: 15, openDays: 45, fadeDays: 12, restDays: 120, season: 'any', minLight: 0.2, minHumidity: 0 }, after: 'seed' },
   },
   typha: {
     name: 'Bulrush', habitat: 'emergent', humidity: [40, 100], light: 0.6, size: 1, modelSize: 46, room: 0.45, lazy: true,
     note: 'Tall blades and a brown velvet spike. Wet feet: plant at the waterline.',
     model: 'plant_typha', material: { amp: 0.2, speed: 0.8 },
+    flower: { blossom: { is: (r, g, b, x, y) => y > 0.6 || (y > 0.45 && r > g * 1.15), split: 1 }, palettes: [[0xf0e8e0, 0xf0e8e0, 0xf0e8e0]], cycle: { budDays: 35, openDays: 110, fadeDays: 35, restDays: 120, season: 'any', minLight: 0.4, minHumidity: 0 }, after: 'seed' },
   },
   lotus: {
     name: 'Lotus', habitat: 'floating', light: 0.7, nutrients: 1, size: 1, modelSize: 28, room: 1.0, lazy: true,
     note: 'Big round pads with pink flowers held on the surface. Needs open water and space.',
     model: ['plant_lotus_a', 'plant_lotus_b'], material: { amp: 0.06, speed: 0.5 },
+    flower: { blossom: { is: (r, g, b, x, y) => y > 0.05 && (r > g * 0.96 || b > g * 0.72), split: 3 }, palettes: [[0xf0e8e0, 0xf0e8e0, 0xf0e8e0]], cycle: { budDays: 12, openDays: 30, fadeDays: 6, restDays: 20, season: 'any', minLight: 0.5, minHumidity: 0 }, after: 'seed' },
   },
   lilyscan: {
     name: 'Water lily (broad)', habitat: 'floating', light: 0.7, nutrients: 1, size: 1, modelSize: 26, room: 1.0, lazy: true,
     note: 'Broad pads and star-shaped flowers floating on the surface. Needs open water.',
     model: ['plant_lily_a', 'plant_lily_b'], material: { amp: 0.06, speed: 0.5 },
-  },
-  fern: {
-    name: 'Fern', habitat: 'land', humidity: [60, 100], light: 0.3, size: 1,
-    note: 'Loves shade and damp air.',
-    map: () => TEX.cards.fern,
-    build() {
-      // Fronds from SeedThree's fern texture: stem base bottom-left, tip top-right.
-      const r = rng(7);
-      const cards = [];
-      const n = 8;
-      for (let k = 0; k < n; k++) {
-        const a = (k / n) * Math.PI * 2 + r() * 0.4;
-        cards.push({ pivot: [0.13, 0.04], tip: [0.9, 0.93], len: 8 + r() * 3, out: V(Math.cos(a), 0, Math.sin(a)), elev: 0.75 + r() * 0.35, droop: 0.45, color: new THREE.Color(0xffffff).multiplyScalar(0.85 + r() * 0.2) });
-      }
-      return cardGeometry(cards);
-    },
-  },
-  bilberry: {
-    name: 'Bilberry shrub', habitat: 'land', humidity: [45, 100], light: 0.45, size: 1,
-    note: 'Small leafy shrub with berries.',
-    map: () => TEX.cards.bilberry,
-    build: () => crossCards(3, 9, { pivot: [0.47, 0.02], tip: [0.47, 1] }),
-  },
-  grass: {
-    name: 'Grass tuft', habitat: 'land|emergent', humidity: [30, 100], light: 0.5, size: 1,
-    note: 'Fine grass. Also grows at the water’s edge.',
-    map: () => TEX.cards.grassTuft,
-    build: () => crossCards(3, 6, { pivot: [0.5, 0.02], tip: [0.5, 1] }),
-  },
-  oldfern: {
-    hidden: true,
-    name: 'Fern (low-poly)', habitat: 'land', humidity: [60, 100], light: 0.3, size: 7,
-    build() {
-      const b = new Builder();
-      const r = rng(7);
-      const n = 7;
-      for (let k = 0; k < n; k++) {
-        const a = (k / n) * Math.PI * 2 + r() * 0.4;
-        const dir = V(Math.cos(a), 0.9 + r() * 0.5, Math.sin(a));
-        const len = 6 + r() * 2.5;
-        // Rachis with leaflets.
-        const segs = 8;
-        const d = dir.clone().normalize();
-        const pts = [];
-        for (let i = 0; i <= segs; i++) {
-          const t = i / segs;
-          const p = d.clone().multiplyScalar(len * t);
-          p.y -= 0.55 * len * t * t;
-          pts.push(p);
-        }
-        for (let i = 1; i < segs; i++) {
-          const t = i / segs;
-          const p = pts[i];
-          const tan = pts[i + 1].clone().sub(pts[i - 1]).normalize();
-          const side = new THREE.Vector3().crossVectors(V(0, 1, 0), tan).normalize();
-          const ll = (1 - t) * 1.8 + 0.3;
-          for (const s of [-1, 1]) {
-            const dirL = side.clone().multiplyScalar(s).addScaledVector(tan, 0.6).normalize();
-            const bb = new Builder();
-            blade(bb, { dir: dirL, len: ll, width: 0.55, droop: 0.2, segs: 2, color: 0x3f7d2a, tip: 0x6fae3e });
-            for (let q = 0; q < bb.pos.length; q += 3) { bb.pos[q] += p.x; bb.pos[q + 1] += p.y; bb.pos[q + 2] += p.z; }
-            b.pos.push(...bb.pos); b.nor.push(...bb.nor); b.col.push(...bb.col); b.leaf.push(...bb.leaf);
-            b.sway.push(...bb.sway.map(() => t));
-          }
-        }
-        b.ribbon(pts, pts.map(() => 0.12), V(1, 0, 0), { color: 0x2f5a1f });
-      }
-      return b.build();
-    },
+    flower: { blossom: { is: (r, g, b, x, y) => y > 0.045 || (y > 0.02 && (r > g * 1.02 || b > g * 0.7)), split: 4 }, palettes: [[0xf0e8e0, 0xf0e8e0, 0xf0e8e0]], cycle: { budDays: 12, openDays: 30, fadeDays: 6, restDays: 20, season: 'any', minLight: 0.5, minHumidity: 0 }, after: 'seed' },
   },
   bromeliad: {
     name: 'Bromeliad', habitat: 'land|wall', humidity: [55, 100], light: 0.5, size: 6,
@@ -291,101 +79,16 @@ export const PLANTS = {
     build() {
       const b = new Builder();
       const r = rng(11);
-      for (let ring = 0; ring < 2; ring++) {
-        const n = ring ? 7 : 9;
-        for (let k = 0; k < n; k++) {
-          const a = (k / n) * Math.PI * 2 + ring * 0.35;
-          const up = ring ? 2.2 : 1.1;
-          blade(b, {
-            dir: V(Math.cos(a), up, Math.sin(a)), len: ring ? 4 : 5.5, width: 1.1, droop: ring ? 0.25 : 0.45, segs: 4,
-            // the inner leaves are flushed red at the base; the full blush and the flowers come with the bloom (flower)
-            color: ring ? 0x8a3040 : 0x4c7a2e, tip: ring ? 0x4f7a32 : 0x7e3a3f, twist: r() * 0.4,
-          });
-        }
+      // A cup of broad, channelled straps: the young ones upright round the water, the old ones arching out and down.
+      for (let k = 0; k < 24; k++) {
+        const age = k / 23, a = k * 2.39996 + r() * 0.15, g = 0.85 + r() * 0.3;
+        shapedLeaf(b, { base: V(Math.cos(a) * 0.35, 0, Math.sin(a) * 0.35), dir: V(Math.cos(a) * (0.35 + age * 0.85), 1.25 - age * 0.75, Math.sin(a) * (0.35 + age * 0.85)), len: (4 + 2.4 * Math.sin(0.5 + age * 2)) * (0.9 + r() * 0.2), width: 1.45, droop: 0.05 + age * 0.4,
+          outline: (t) => 0.5 * Math.min(1, 1.05 - t * 0.1) * Math.pow(Math.max(0, 1 - Math.pow(t, 5)), 0.55), color: new THREE.Color(0x7a3444).lerp(new THREE.Color(0x4c7a2e), Math.min(1, age * 2.2)).multiplyScalar(g), tip: new THREE.Color(0x5a8234).lerp(new THREE.Color(0x8a4448), age * 0.8).multiplyScalar(g), n: 8, cup: 0.26, wave: [0.04, 5, r() * 6], twist: (r() - 0.5) * 0.3 });
       }
-      return b.build();
+      return b.size(0.74).build();
     },
     material: { veins: { kind: 'parallel', n: 5, rib: 0.03, k: 0.6 } },
     flower: BROMELIAD_FLOWER,
-  },
-  pothos: {
-    name: 'Creeping fig', habitat: 'wall|land', humidity: [50, 100], light: 0.3, size: 1,
-    note: 'Small leaves that creep over the background.', wallTilt: 0.1,
-    map: () => TEX.cards.bilberry,
-    build() {
-      // Leafy sprays fanned out flat, so on the background they hug the wall.
-      const r = rng(3);
-      const cards = [];
-      for (let k = 0; k < 7; k++) {
-        const a = (k / 7) * Math.PI * 2 + r() * 0.5;
-        cards.push({ pivot: [0.47, 0.02], tip: [0.47, 1], len: 5 + r() * 3, out: V(Math.cos(a), 0, Math.sin(a)), elev: 0.12 + r() * 0.2, droop: 0.05, color: new THREE.Color(0.75, 0.9, 0.75).multiplyScalar(0.85 + r() * 0.2) });
-      }
-      return cardGeometry(cards);
-    },
-  },
-  cattail: {
-    name: 'Cattail', habitat: 'emergent', humidity: [40, 100], light: 0.6, size: 1,
-    note: 'Wet feet: plant at the waterline.',
-    map: () => TEX.cards.cattail,
-    build: () => crossCards(3, 20, { pivot: [0.5, 0.02], tip: [0.5, 1] }),
-  },
-  bamboo: {
-    name: 'Umbrella sedge', habitat: 'emergent', humidity: [40, 100], light: 0.6, size: 14,
-    note: 'Wet feet: plant at the waterline.',
-    build() {
-      const b = new Builder();
-      const r = rng(5);
-      for (let k = 0; k < 6; k++) {
-        const x = (r() - 0.5) * 1.6, z = (r() - 0.5) * 1.6;
-        const h = 11 + r() * 5;
-        const lean = V((r() - 0.5) * 0.25, 1, (r() - 0.5) * 0.25).normalize();
-        const top = lean.clone().multiplyScalar(h).add(V(x, 0, z));
-        b.ribbon([V(x, 0, z), top], [0.25, 0.18], V(1, 0, 0), { color: 0x5d8b3a });
-        b.ribbon([V(x, 0, z), top], [0.25, 0.18], V(0, 0, 1), { color: 0x5d8b3a });
-        for (let q = 0; q < 9; q++) {
-          const a = (q / 9) * Math.PI * 2;
-          const bb = new Builder();
-          blade(bb, { dir: V(Math.cos(a), 0.15, Math.sin(a)), len: 3, width: 0.35, droop: 0.5, segs: 3, color: 0x6d9e3f, tip: 0x8fbf55 });
-          for (let i = 0; i < bb.pos.length; i += 3) { bb.pos[i] += top.x; bb.pos[i + 1] += top.y; bb.pos[i + 2] += top.z; }
-          b.pos.push(...bb.pos); b.nor.push(...bb.nor); b.col.push(...bb.col); b.leaf.push(...bb.leaf); b.sway.push(...bb.sway.map(() => 1));
-        }
-      }
-      return b.build();
-    },
-  },
-  vallisneria: {
-    name: 'Vallisneria', habitat: 'aquatic', light: 0.4, nutrients: 1, size: 18,
-    note: 'Tall ribbon grass. Needs water at least 6 cm deep.',
-    build() {
-      // Tapering ribbon grass: a clump of 20 leaves of very different length,
-      // each pointed at the tip and narrow at the base, gently twisted and
-      // arching outward, in several shades of green.
-      const b = new Builder();
-      const r = rng(13);
-      const SEG = 9;
-      for (let k = 0; k < 28; k++) {
-        const a = r() * Math.PI * 2, rr = Math.sqrt(r()) * 1.7;
-        const x = Math.cos(a) * rr, z = Math.sin(a) * rr;
-        const h = 6 + Math.pow(r(), 1.4) * 20;          // many short, a few long
-        const W = (0.38 + r() * 0.3) * (0.7 + h / 40);  // longer leaves are wider
-        const bend = (0.4 + r() * 1.1) * h * 0.06, bd = r() * Math.PI * 2;
-        const wob = r() * 6, tw = (r() - 0.5) * 2.2;
-        const pts = [], w = [], sides = [];
-        for (let i = 0; i <= SEG; i++) {
-          const t = i / SEG;
-          pts.push(V(x + Math.cos(bd) * bend * t * t + Math.sin(t * 2.4 + wob) * 0.5 * t, h * t * (1 - 0.12 * t * t), z + Math.sin(bd) * bend * t * t + Math.cos(t * 2 + wob) * 0.4 * t));
-          w.push(W * Math.min(1, 0.4 + t * 4) * Math.max(0.04, 1 - Math.pow(t, 1.8)));
-          sides.push(V(Math.cos(a + 1.5 + tw * t), 0, Math.sin(a + 1.5 + tw * t)));
-        }
-        const dark = 0.75 + r() * 0.35, hue = r();
-        const c0 = new THREE.Color(0x2c6a24).multiplyScalar(dark).lerp(new THREE.Color(0x3d7a2a), hue * 0.5);
-        const c1 = new THREE.Color(0x6aa83a).multiplyScalar(0.85 + r() * 0.25);
-        if (r() < 0.2) c1.lerp(new THREE.Color(0x9a9a46), 0.5);                // an older leaf yellowing toward the tip
-        b.ribbon(pts, w, sides, { color: (t) => c0.clone().lerp(c1, Math.min(1, t * 1.15)) });
-      }
-      return b.build();
-    },
-    material: { amp: 0.4, underwaterAmp: 2.6, speed: 0.9, veins: { kind: 'parallel', n: 2, rib: 0.06, cross: 30, k: 1 } },
   },
   sword: {
     name: 'Amazon sword', habitat: 'aquatic', light: 0.5, nutrients: 1.5, size: 12,
@@ -410,11 +113,11 @@ export const PLANTS = {
         const ld = V(dir.x, dir.y * (0.75 - age * 0.55), dir.z);
         const dark = 0.82 + r() * 0.3;
         shapedLeaf(b, { base: p1, dir: ld, len: (3.5 + age * 4.5) * (0.85 + r() * 0.3), width: 1.5 + age * 0.9 + r() * 0.3, droop: 0.25 + age * 0.35, outline: lance,
-          color: new THREE.Color(0x1f5e24).multiplyScalar(dark), tip: new THREE.Color(0x4f9a34).multiplyScalar(dark), rib: 0x8ab858, n: 14, cup: 0.15 });
+          color: new THREE.Color(0x1f5e24).multiplyScalar(dark), tip: new THREE.Color(0x4f9a34).multiplyScalar(dark), rib: 0x8ab858, cup: 0.12, wave: [0.1, 2, r() * 6], twist: (r() - 0.5) * 0.5 });
       }
-      return b.build();
+      return b.size(0.9).build();
     },
-    material: { amp: 0.3, underwaterAmp: 1.2, speed: 0.8, veins: { kind: 'parallel', n: 3, rib: 0.08, cross: 10 } },
+    material: { amp: 0.3, underwaterAmp: 1.2, speed: 0.8, rough: 0.8, ...plantMaps('sword'), leafPale: [0.5, 0.66, 0.3], leafBack: [1.05, 1.1, 0.95] },
   },
   javafern: {
     name: 'Java fern', habitat: 'aquatic', light: 0.2, nutrients: 0.5, size: 9,
@@ -428,17 +131,17 @@ export const PLANTS = {
       b.ribbon([V(-1.6, 0.15, -0.2), V(-0.4, 0.22, 0.1), V(0.8, 0.2, -0.1), V(1.7, 0.12, 0.15)], [0.38, 0.42, 0.4, 0.3], V(0, 1, 0), { color: 0x3c2e1a, sway: () => 0 });
       for (let k = 0; k < 9; k++) {
         const x = -1.4 + k * 0.36 + (r() - 0.5) * 0.2, a = r() * Math.PI * 2, young = r() < 0.25;
-        const wav = 2 + Math.floor(r() * 3), ph = r() * 6;
-        const outline = (t) => (0.5 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.04 + t * 0.97)), 0.7) * (1 - 0.3 * t)) * (1 + 0.08 * Math.sin(t * wav * 6.28 + ph));
+        const wav = 1 + r() * 1.2, ph = r() * 6;
+        const outline = (t) => (0.5 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.04 + t * 0.97)), 0.7) * (1 - 0.3 * t)) * (1 + 0.05 * Math.sin(t * wav * 6.28 + ph));
         const dir = V(Math.cos(a) * 0.55, 1, Math.sin(a) * 0.55).normalize();
         const p0 = V(x, 0.2, 0), p1 = p0.clone().addScaledVector(dir, 0.6 + r() * 0.4);
         b.ribbon([p0, p1], [0.12, 0.1], V(1, 0, 0), { color: 0x3a4a22 });
         const c = young ? 0x4d8a34 : 0x1d4e20, tip = young ? 0x8ac25a : 0x356e2a;
-        shapedLeaf(b, { base: p1, dir, len: (young ? 3.5 : 5.5) + r() * 3, width: 1.2 + r() * 0.4, droop: 0.12 + r() * 0.15, outline, color: c, tip, rib: 0x6a8a48, n: 16, cup: 0.1 });
+        shapedLeaf(b, { base: p1, dir, len: (young ? 3.5 : 5.5) + r() * 3, width: 1.2 + r() * 0.4, droop: 0.12 + r() * 0.15, outline, color: c, tip, rib: 0x6a8a48, n: 12, cup: 0.08, wave: [0.18, wav, ph], twist: (r() - 0.5) * 0.7 });
       }
       return b.build();
     },
-    material: { amp: 0.2, underwaterAmp: 1.0, speed: 0.7, veins: { kind: 'pinnate', n: 9, slope: 1.3, rib: 0.07, k: 1.2 } },
+    material: { amp: 0.2, underwaterAmp: 1.0, speed: 0.7, rough: 0.8, ...plantMaps('javafern'), leafPale: [0.42, 0.55, 0.28], leafBack: [1.1, 1.05, 0.85] },
   },
   // ---- From the keeper's care sheets (2026-10) ----
   // ---- Run "sets": plants the premade sets lacked (procedural leaf builders, no scan) ----
@@ -463,9 +166,9 @@ export const PLANTS = {
         const dir = V(Math.cos(a) * out, up, Math.sin(a) * out).normalize();
         const len = (6.5 + age * 6.5) * (0.85 + r() * 0.3), base = V(Math.cos(a) * 0.2, 0.2, Math.sin(a) * 0.2);
         const g = 0.85 + r() * 0.25;
-        shapedLeaf(b, { base, dir, len, width: 2.2 + age * 1.1 + r() * 0.3, droop: 0.12 + age * 0.4, outline: strap(2 + Math.floor(r() * 3), r() * 6), color: new THREE.Color(0x4a7a0c).multiplyScalar(g), tip: new THREE.Color(0xa4be5a).multiplyScalar(g), rib: 0x1a2008, n: 16, cup: 0.18 });
+        shapedLeaf(b, { base, dir, len, width: 2.2 + age * 1.1 + r() * 0.3, droop: 0.12 + age * 0.4, outline: strap(2 + Math.floor(r() * 3), r() * 6), color: new THREE.Color(0x4a7a0c).multiplyScalar(g), tip: new THREE.Color(0xa4be5a).multiplyScalar(g), rib: 0x1a2008, n: 12, cup: 0.12, wave: [0.2, 3, r() * 6] });
       }
-      return b.build();
+      return b.size(0.88).build();
     },
     material: { amp: 0.2, speed: 0.7, rough: 0.8, wax: [0.38, 0.82, 0.42], ...plantMaps('nidus'), leafPale: [0.5, 0.62, 0.3], leafBack: [1.0, 0.95, 0.8] },
   },
@@ -508,71 +211,14 @@ export const PLANTS = {
         const p0 = V(Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15), p1 = p0.clone().addScaledVector(dir, 1.2 + age * 1.2);
         b.ribbon([p0, p1], [0.2, 0.15], V(-Math.sin(a), 0, Math.cos(a)), { color: 0x4a3a1c });
         const g = 0.85 + r() * 0.3;
-        shapedLeaf(b, { base: p1, dir, len: (6 + age * 5.5) * (0.85 + r() * 0.3), width: 1.5 + age * 0.5 + r() * 0.2, droop: 0.15 + age * 0.45, outline: hartstongueEnv, color: new THREE.Color(0x2f4c0a).multiplyScalar(g), tip: new THREE.Color(0x6b9622).multiplyScalar(g), rib: 0xb8cf7a, n: 16, cup: 0.12 });
+        shapedLeaf(b, { base: p1, dir, len: (6 + age * 5.5) * (0.85 + r() * 0.3), width: 1.5 + age * 0.5 + r() * 0.2, droop: 0.15 + age * 0.45, outline: hartstongueEnv, color: new THREE.Color(0x2f4c0a).multiplyScalar(g), tip: new THREE.Color(0x6b9622).multiplyScalar(g), rib: 0xb8cf7a, n: 12, cup: 0.1, wave: [0.14, 4, r() * 6] });
       }
-      return b.build();
+      return b.size(0.94).build();
     },
     // Textured fronds (S3 pilot): painted maps in public/assets/plants (art-src/plants/hartstongue_bake.py): leaf (veins, pale midrib, sori on the
     // underside, true outline as alpha), relief (midrib groove, vein ridges), tint (the owner's reference leaf, resampled), waxy gloss.
     material: { amp: 0.18, speed: 0.7, rough: 0.8, wax: [0.36, 0.82, 0.42], leafMap: plantLeafMap('hartstongue', 'leaf'), leafHue: plantLeafMap('hartstongue', 'tint'), leafRelief: plantLeafMap('hartstongue', 'relief'),
       leafPale: [0.62, 0.78, 0.42], leafBack: [1.0, 0.9, 0.72] },
-  },
-  miscanthus: {
-    name: 'Silvergrass', habitat: 'land|emergent', humidity: [30, 100], light: 0.7, size: 16,
-    note: 'Miscanthus sinensis: a tall clump of arching, white-midribbed blades with silver plumes. Sunny stream banks and slopes of China, Taiwan and Japan.',
-    build() {
-      const b = new Builder();
-      const r = rng(97);
-      for (let k = 0; k < 34; k++) {
-        const a = r() * Math.PI * 2, rad = r() * 0.9, tall = r();
-        blade(b, { dir: V(Math.cos(a) * (0.35 + 0.5 * r()), 1, Math.sin(a) * (0.35 + 0.5 * r())), len: 10 + tall * 7, width: 0.6 + r() * 0.25, droop: 0.6 + r() * 0.5, segs: 6, color: new THREE.Color(0x5a4a1c).multiplyScalar(0.8 + r() * 0.3), tip: 0x97855e, base: V(Math.cos(a) * rad, 0, Math.sin(a) * rad), twist: (r() - 0.5) * 0.8 });
-      }
-      // Plumes: a thin stem and a fan of silver, feathery spikelets.
-      for (let k = 0; k < 5; k++) {
-        const a = r() * Math.PI * 2, rad = 0.2 + r() * 0.6, h = 17 + r() * 4;
-        const x = Math.cos(a) * rad, z = Math.sin(a) * rad, lean = V((r() - 0.5) * 6, 0, (r() - 0.5) * 6);
-        const top = V(x + lean.x, h, z + lean.z), mid = V(x + lean.x * 0.4, h * 0.55, z + lean.z * 0.4);
-        b.ribbon([V(x, 0, z), mid, top], [0.14, 0.1, 0.07], V(1, 0, 0), { color: 0x9a9a58 });
-        b.ribbon([V(x, 0, z), mid, top], [0.14, 0.1, 0.07], V(0, 0, 1), { color: 0x9a9a58 });
-        for (let q = 0; q < 8; q++) {
-          const qa = (q / 8) * Math.PI * 2, sp = 0.5 + r() * 0.5;
-          const tip = top.clone().add(V(Math.cos(qa) * sp, 2.4 + r() * 1.0, Math.sin(qa) * sp));
-          const pale = new THREE.Color(0xc9c0a4).multiplyScalar(0.85 + r() * 0.2);
-          b.ribbon([top.clone(), top.clone().lerp(tip, 0.55).add(V(0, 0.2, 0)), tip], [0.2, 0.17, 0.05], V(Math.cos(qa + 1.57), 0, Math.sin(qa + 1.57)), { color: pale });
-        }
-      }
-      return b.build();
-    },
-    material: { amp: 0.4, speed: 0.9 },
-  },
-  heliconia: {
-    name: 'Lobster-claw', habitat: 'land', humidity: [60, 100], light: 0.5, size: 22,
-    note: 'Heliconia rostrata: banana-like paddle leaves and hanging chains of boat-shaped red bracts tipped yellow and green. Rainforest margins and clearings; needs warm, humid air.',
-    build() {
-      const b = new Builder();
-      const r = rng(103);
-      const paddle = (t) => 0.5 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.03 + t * 0.97)), 0.6) * (1 - 0.18 * t);
-      for (let s = 0; s < 4; s++) {
-        const a0 = s * 1.7 + r(), cx = Math.cos(a0) * 0.9, cz = Math.sin(a0) * 0.9, hh = 9 + r() * 4;
-        b.ribbon([V(cx, 0, cz), V(cx, hh * 0.5, cz), V(cx, hh, cz)], [0.34, 0.26, 0.2], V(1, 0, 0), { color: 0x8a9a3e });
-        b.ribbon([V(cx, 0, cz), V(cx, hh * 0.5, cz), V(cx, hh, cz)], [0.34, 0.26, 0.2], V(0, 0, 1), { color: 0x7a8a36 });
-        for (let k = 0; k < 4; k++) {
-          const a = a0 + k * 1.57 + r() * 0.4, dir = V(Math.cos(a) * 0.8, 0.55 + r() * 0.3, Math.sin(a) * 0.8).normalize();
-          const g = 0.85 + r() * 0.25, h = (hh * (0.55 + k * 0.1));
-          shapedLeaf(b, { base: V(cx, Math.min(h, hh), cz), dir, len: 6.5 + r() * 2.5, width: 2.6 + r() * 0.6, droop: 0.35 + r() * 0.25, outline: paddle, color: new THREE.Color(0x2c3618).multiplyScalar(g * 1.3), tip: new THREE.Color(0x686e31).multiplyScalar(g), rib: 0xb8c868, n: 14, cup: 0.12 });
-        }
-      }
-      // One inflorescence: a zig-zag chain of boat-shaped bracts (red, yellow tip) hanging from a stalk.
-      const top = V(0.4, 15, 0.2), n = 6;
-      b.ribbon([V(0.3, 9, 0.2), V(0.5, 13, 0.3), top], [0.12, 0.1, 0.08], V(1, 0, 0), { color: 0xe0306a });
-      for (let k = 0; k < n; k++) {
-        const f = k / (n - 1), side = k % 2 ? 1 : -1, y = 14.6 - k * 1.4;
-        const bract = (t) => 0.5 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.05 + t * 0.9)), 0.8) * (1 - 0.1 * t);
-        shapedLeaf(b, { base: V(0.4 + side * 0.15 + f * 0.9, y, 0.2 + f * 0.4), dir: V(side * 0.9, -0.3, 0.2), len: 2.8 - f * 0.5, width: 1.2 - f * 0.2, droop: 0.4, outline: bract, color: 0xe0206a, tip: k % 2 ? 0xa8b040 : 0xc8a830, rib: 0xb41139, n: 10, cup: 0.4 });
-      }
-      return b.build();
-    },
-    material: { amp: 0.25, speed: 0.8 },
   },
   aponogeton: {
     name: 'Lace plant', habitat: 'aquatic', light: 0.35, nutrients: 0.7, size: 10,
@@ -597,26 +243,6 @@ export const PLANTS = {
     // the lace is the leaf map's alpha (a lattice of bars; art-src/plants/leafbake.py aponogeton), not geometry holes
     material: { amp: 0.3, underwaterAmp: 1.2, speed: 0.8, rough: 0.7, ...plantMaps('aponogeton'), leafPale: [0.4, 0.62, 0.5], leafBack: [1.0, 1.0, 1.0] },
   },
-  pandanus: {
-    name: 'Screw pine', habitat: 'land', humidity: [50, 100], light: 0.6, size: 20,
-    note: 'Pandanus (Madagascar screw pine): a spiral of long, stiff, saw-edged blades on a short trunk held up by prop roots. Coasts, river banks and humid forest; likes sun and warmth.',
-    build() {
-      const b = new Builder();
-      const r = rng(127);
-      b.ribbon([V(0, 0, 0), V(0, 3, 0), V(0, 6.4, 0)], [0.7, 0.55, 0.45], V(1, 0, 0), { color: 0x6a5a38 });
-      b.ribbon([V(0, 0, 0), V(0, 3, 0), V(0, 6.4, 0)], [0.7, 0.55, 0.45], V(0, 0, 1), { color: 0x5e4e30 });
-      for (let k = 0; k < 6; k++) {
-        const a = k * 1.05 + r() * 0.4;
-        b.ribbon([V(Math.cos(a) * 0.4, 5, Math.sin(a) * 0.4), V(Math.cos(a) * 1.8, 2.4, Math.sin(a) * 1.8), V(Math.cos(a) * 2.6, 0, Math.sin(a) * 2.6)], [0.18, 0.14, 0.1], V(-Math.sin(a), 0, Math.cos(a)), { color: 0x8a7a64, sway: () => 0 });
-      }
-      for (let k = 0; k < 26; k++) {
-        const age = k / 25, a = k * 2.399, up = 1.2 - age * 1.0;
-        blade(b, { dir: V(Math.cos(a), up, Math.sin(a)), len: 8 + (1 - age) * 3 + r() * 2, width: 0.55 + r() * 0.15, droop: 0.5 + age * 0.9, segs: 6, color: new THREE.Color(0x283511).multiplyScalar(1.4 + r() * 0.4), tip: 0x9ba87f, base: V(0, 6.2 + (1 - age) * 0.4, 0), twist: 0.6 });
-      }
-      return b.build();
-    },
-    material: { amp: 0.2, speed: 0.8 },
-  },
   limnobium: {
     name: 'Spongeplant', habitat: 'floating', light: 0.5, nutrients: 0.8, size: 4,
     note: 'Limnobium spongia: a floating rosette of heart-shaped leaves with a spongy, air-filled underside and long dangling roots. Still and slow water of the Everglades and the south-east United States.',
@@ -632,83 +258,6 @@ export const PLANTS = {
       return b.build();
     },
     material: { amp: 0.15, underwaterAmp: 0.4, speed: 0.6, rough: 0.7, wax: [0.32, 0.8, 0.42], ...plantMaps('limnobium'), leafPale: [0.72, 0.84, 0.4], leafBack: [1.25, 1.3, 1.05] },
-  },
-  sago: {
-    name: 'Sago palm', habitat: 'land', humidity: [40, 100], light: 0.6, size: 18,
-    note: 'A young cycad (Cycas) with a short woolly trunk and a crown of stiff, glossy, feather-shaped fronds. Slow-growing; coasts and open forest of the Pacific and Asia.',
-    build() {
-      const b = new Builder();
-      const r = rng(139);
-      b.ribbon([V(0, 0, 0), V(0, 1.6, 0), V(0, 3.2, 0)], [0.8, 0.7, 0.55], V(1, 0, 0), { color: 0x4a3a22 });
-      b.ribbon([V(0, 0, 0), V(0, 1.6, 0), V(0, 3.2, 0)], [0.8, 0.7, 0.55], V(0, 0, 1), { color: 0x4e3c28 });
-      const F = 9;
-      for (let k = 0; k < F; k++) {
-        const age = k / (F - 1), a = k * 2.399 + r() * 0.2, out = V(Math.cos(a), 0, Math.sin(a)), side = V(-Math.sin(a), 0, Math.cos(a));
-        const Lr = 8 + (1 - age) * 3, h0 = 3.2, lift = 1.1 - age * 0.7;
-        const pt = (t) => out.clone().multiplyScalar(Lr * t * (0.35 + age * 0.65)).add(V(0, h0 + Lr * (lift * t - (0.25 + age * 0.9) * t * t), 0));
-        b.ribbon([pt(0), pt(0.5), pt(1)], [0.14, 0.1, 0.05], side, { color: 0x5c5c1e });
-        const nL = 14;
-        for (let i = 1; i <= nL; i++) {
-          const t = 0.08 + (i / nL) * 0.9, p = pt(t), len = 2.6 * Math.sin(Math.PI * Math.min(1, 0.15 + (1 - t) * 0.9)) + 0.4;
-          for (const sd of [-1, 1]) {
-            const dir = side.clone().multiplyScalar(sd).add(out.clone().multiplyScalar(0.55)).add(V(0, 0.35, 0));
-            blade(b, { dir, len, width: 0.2, droop: 0.2, segs: 2, color: new THREE.Color(0x433f13).multiplyScalar(1.1 + r() * 0.3), tip: 0x8f902e, base: p });
-          }
-        }
-      }
-      return b.build();
-    },
-    material: { amp: 0.15, speed: 0.7 },
-  },
-  tussock: {
-    name: 'Bunchgrass', habitat: 'land', humidity: [20, 100], light: 0.8, size: 10,
-    note: 'A dense, fountain-shaped tussock of fine golden-green blades (Festuca and Nassella type). Dry, windy, sunny highland slopes and stony ground.',
-    build() {
-      const b = new Builder();
-      const r = rng(149);
-      for (let k = 0; k < 90; k++) {
-        const a = r() * Math.PI * 2, rad = Math.sqrt(r()) * 0.9, g = 0.8 + r() * 0.35;
-        blade(b, { dir: V(Math.cos(a) * (0.3 + r() * 0.5), 1, Math.sin(a) * (0.3 + r() * 0.5)), len: 7 + r() * 6, width: 0.2 + r() * 0.08, droop: 0.9 + r() * 0.8, segs: 5, color: new THREE.Color(0x655529).multiplyScalar(g), tip: new THREE.Color(0xd0b389).multiplyScalar(g), base: V(Math.cos(a) * rad, 0, Math.sin(a) * rad) });
-      }
-      return b.build();
-    },
-    material: { amp: 0.4, speed: 1.0 },
-  },
-  crowfoot: {
-    name: 'Water crowfoot', habitat: 'aquatic', light: 0.5, nutrients: 0.6, size: 12,
-    note: 'Ranunculus aquatilis: long stems of finely divided, thread-like leaves under the water and small rounded floating leaves with white, yellow-centred flowers at the surface. Clean, cool streams and ponds of Europe.',
-    build() {
-      const b = new Builder();
-      const r = rng(157);
-      for (let s = 0; s < 6; s++) {
-        const a0 = r() * Math.PI * 2, rr = r() * 0.8, H = 9 + r() * 4, sx = Math.cos(a0) * rr, sz = Math.sin(a0) * rr;
-        const lean = V((r() - 0.5) * 3, 0, (r() - 0.5) * 3);
-        b.ribbon([V(sx, 0, sz), V(sx + lean.x * 0.5, H * 0.5, sz + lean.z * 0.5), V(sx + lean.x, H, sz + lean.z)], [0.1, 0.08, 0.06], V(1, 0, 0), { color: 0x7a8a4a });
-        // Whorls of thread-like leaves: each leaf forks into thin hair-ribbons.
-        for (let k = 1; k < 8; k++) {
-          const t = k / 8, p = V(sx + lean.x * t, H * t, sz + lean.z * t);
-          for (let f = 0; f < 3; f++) {
-            const a = a0 + k * 1.3 + f * 2.1, base = p.clone();
-            for (let h = 0; h < 4; h++) {
-              const ha = a + (h - 1.5) * 0.35, tip = base.clone().add(V(Math.cos(ha) * (1.6 + r() * 0.8), 0.4 + r() * 0.5 - t * 0.2, Math.sin(ha) * (1.6 + r() * 0.8)));
-              b.ribbon([base, base.clone().lerp(tip, 0.55).add(V(0, 0.15, 0)), tip], [0.07, 0.05, 0.02], V(-Math.sin(ha), 0, Math.cos(ha)), { color: new THREE.Color(0x4a6a24).multiplyScalar(0.8 + r() * 0.3) });
-            }
-          }
-        }
-        // Floating leaves and flowers at the top.
-        const top = V(sx + lean.x, H, sz + lean.z), lf = (lv) => [Math.atan2(lv.y, lv.x) / Math.PI * 0.7, Math.min(1, Math.hypot(lv.x, lv.y))];
-        for (let k = 0; k < 3; k++) {
-          const a = r() * Math.PI * 2, d = 0.5 + r() * 0.9;
-          b.add(new THREE.CircleGeometry(1, 14), { p: [top.x + Math.cos(a) * d, top.y + 0.05, top.z + Math.sin(a) * d], r: [-Math.PI / 2, 0, r() * 6], s: [0.6 + r() * 0.2, 0.55, 1], color: 0x5a9e3c, sway: 0.3, j: 0.1, leaf: lf });
-        }
-        if (s < 4) {
-          b.add(new THREE.CircleGeometry(1, 12), { p: [top.x + 0.2, top.y + 0.1, top.z + 0.1], r: [-Math.PI / 2, 0, 0], s: [0.55, 0.55, 1], color: 0xf4f4f6, sway: 0.3, j: 0.05, leaf: lf });
-          b.add(new THREE.CircleGeometry(1, 8), { p: [top.x + 0.2, top.y + 0.13, top.z + 0.1], r: [-Math.PI / 2, 0, 0], s: [0.16, 0.16, 1], color: 0xd8d030, sway: 0.3, j: 0.05, leaf: lf });
-        }
-      }
-      return b.build();
-    },
-    material: { amp: 0.3, underwaterAmp: 1.1, speed: 0.8 },
   },
   anubias: {
     name: 'Anubias', habitat: 'emergent', humidity: [60, 100], light: 0.15, nutrients: 0.4, size: 6,
@@ -729,7 +278,7 @@ export const PLANTS = {
       }
       return b.build();
     },
-    material: { amp: 0.12, underwaterAmp: 0.6, speed: 0.6, veins: { kind: 'pinnate', n: 11, slope: 0.9, rib: 0.07 } },
+    material: { amp: 0.12, underwaterAmp: 0.6, speed: 0.6, rough: 0.72, wax: [0.36, 0.82, 0.42], ...plantMaps('anubias'), leafPale: [0.48, 0.62, 0.3], leafBack: [1.2, 1.2, 0.95] },
   },
   javamoss: {
     name: 'Java moss', habitat: 'emergent', humidity: [65, 100], light: 0.15, nutrients: 0.3, size: 4,
@@ -759,32 +308,6 @@ export const PLANTS = {
     },
     material: { amp: 0.25, underwaterAmp: 1.4, speed: 0.9 },
   },
-  monstera: {
-    name: 'Monstera vine', habitat: 'wall|land', humidity: [60, 100], light: 0.35, size: 1,
-    note: 'Monstera adansonii: a climbing aroid with big broad leaves; reed frogs sit on them. Climbs the background.', wallTilt: 0.4,
-    build() {
-      // A climbing stem with big ovate leaves on stalks, each with the swiss-cheese holes of Monstera adansonii: two rows of
-      // long oval windows either side of the midrib (fewer on the young leaves low down, none on the first).
-      const b = new Builder();
-      const r = rng(47);
-      const ovate = (t) => 0.5 * Math.pow(Math.sin(Math.PI * Math.min(1, 0.04 + t * 0.98)), 0.7) * (1 + 0.25 * Math.max(0, 0.3 - t)) * (1 - 0.35 * t * t);
-      for (let k = 0; k < 6; k++) {
-        const y = 0.5 + k * 1.6, a = k * 2.4 + r() * 0.5;
-        const out = V(Math.cos(a), 0.25, Math.sin(a)).normalize(), stalk = 0.8 + r() * 0.4, at = V(0, y, 0).addScaledVector(out, stalk);
-        b.ribbon([V(0, y, 0), at], [0.18, 0.14], V(0, 1, 0), { color: 0x3a6026 });
-        const holes = [];
-        const nh = k === 0 ? 0 : Math.min(4, 1 + k);
-        for (let h = 0; h < nh; h++) {
-          const t = 0.22 + (h / Math.max(1, nh - 1)) * 0.5 * (nh > 1 ? 1 : 0) + (nh === 1 ? 0.25 : 0);
-          for (const sd of [-1, 1]) holes.push([t + (r() - 0.5) * 0.05, sd * (0.17 + r() * 0.05), 0.11 + r() * 0.04, 0.12 + r() * 0.04]);
-        }
-        shapedLeaf(b, { base: at, dir: V(out.x, 0.2, out.z), len: 4.2 + r() * 1.2 + k * 0.15, width: 3.4 + k * 0.1, droop: 0.22, outline: ovate, holes, color: 0x2a6322, tip: 0x45862f, rib: 0x6a9a48, n: 16, cup: 0.12 });
-      }
-      blade(b, { base: V(0, 0, 0), dir: V(0, 1, 0.1), len: 10, width: 0.25, droop: 0, segs: 4, color: 0x3a5a22, tip: 0x4a6a2a });
-      return b.build();
-    },
-    material: { amp: 0.25, speed: 0.6, veins: { kind: 'pinnate', n: 6, slope: 1.1, rib: 0.06 } },
-  },
   fissidens: {
     name: 'Fissidens moss', habitat: 'aquatic', light: 0.15, nutrients: 0.3, size: 3,
     note: 'A tiny feathery moss for wood and stone under water: slow, dense, a cushion of fronds shrimp graze.',
@@ -808,29 +331,6 @@ export const PLANTS = {
       return b.build();
     },
     material: { amp: 0.15, underwaterAmp: 0.8, speed: 0.8 },
-  },
-  rotala: {
-    name: 'Rotala (stem plant)', habitat: 'aquatic', light: 0.55, nutrients: 1.4, size: 14,
-    note: 'Rotala rotundifolia: a bunch of fast stems with small paired round leaves, the tips blushing pink in strong light. Trim and replant the tops.',
-    build() {
-      // Seven stems rising and bending a little, with pairs of small round leaves at every node, crossed at right angles,
-      // green below and rose-pink at the tips.
-      const b = new Builder();
-      const r = rng(59);
-      for (let k = 0; k < 7; k++) {
-        const x = (r() - 0.5) * 1.8, z = (r() - 0.5) * 1.8, h = 9 + r() * 7, bd = r() * Math.PI * 2, bend = 0.6 + r() * 1.2;
-        const nodes = Math.round(h / 0.75), pts = [];
-        for (let i = 0; i <= nodes; i++) { const t = i / nodes; pts.push(V(x + Math.cos(bd) * bend * t * t, h * t, z + Math.sin(bd) * bend * t * t)); }
-        b.ribbon(pts, pts.map(() => 0.12), V(1, 0, 0), { color: (t) => new THREE.Color(0x6a5a2e).lerp(new THREE.Color(0xb05a6a), t * t) });
-        for (let i = 1; i <= nodes; i++) {
-          const t = i / nodes, p = pts[i], ll = 0.55 + 0.25 * Math.sin(Math.PI * t), a = i * Math.PI / 2 + r() * 0.3;
-          const c0 = new THREE.Color(0x3f8a2e).lerp(new THREE.Color(0xd77a86), Math.max(0, t - 0.55) * 2.2), c1 = c0.clone().lerp(new THREE.Color(0xe6a0a8), t * 0.4);
-          for (const sd of [-1, 1]) blade(b, { base: p, dir: V(Math.cos(a) * sd, 0.55 + t * 0.5, Math.sin(a) * sd), len: ll, width: ll * 0.75, droop: 0.15, segs: 2, color: c0, tip: c1 });
-        }
-      }
-      return b.build();
-    },
-    material: { amp: 0.3, underwaterAmp: 1.6, speed: 0.8 },
   },
   frogbit: {
     name: 'Frogbit', habitat: 'floating', light: 0.5, nutrients: 0.8, size: 4,
@@ -883,7 +383,7 @@ export const PLANTS = {
         const whorl = (n, a0, elev, len, width, base, tip, cup) => {
           for (let k = 0; k < n; k++) {
             const a = a0 + (k / n) * Math.PI * 2, ce = Math.cos(elev);
-            shapedLeaf(b, { base: V(Math.cos(a) * 0.14, 0.04, Math.sin(a) * 0.14), dir: V(Math.cos(a) * ce, Math.sin(elev), Math.sin(a) * ce), len, width, droop: -0.12, outline: petal, color: base, tip, n: 9, cup });
+            shapedLeaf(b, { base: V(Math.cos(a) * 0.14, 0.04, Math.sin(a) * 0.14), dir: V(Math.cos(a) * ce, Math.sin(elev), Math.sin(a) * ce), len, width, droop: -0.12, outline: petal, color: base, tip, n: 4, across: 2, keel: 0, cup });
           }
         };
         whorl(4, 0.4, 0.12, 1.75, 0.36, M(0.15, 0.85, 0), M(0.55, 0.45, 0), 0.25);          // sepals
@@ -962,22 +462,33 @@ export class Plants {
       this.variants[id] = 1;
       Object.defineProperty(this.meshes, id, { configurable: true, enumerable: false, get: () => {
         delete this.meshes[id];
-        const geo = sp.build();
-        this.addMesh(id, geo, plantMaterial({ ...(sp.material ?? {}), map: sp.map ? sp.map() : null, leafVeins: !!geo.attributes.leaf, ...flowOptions(sp) }));
+        plantMapsStart(sp.material);
+        const geo = weld(sp.habitat === 'floating' ? sp.build() : shadeInside(sp.build()));
+        this.addMesh(id, geo, plantMaterial({ ...(sp.material ?? {}), leafVeins: !!geo.attributes.leaf, ...flowOptions(sp), life: lifeOf(id) }));
         return this.meshes[id];
       } });
     }
   }
 
   addMesh(key, geo, mat) {
+    // sway, leaf coordinates and organ (the leaf a vertex belongs to) share one vertex buffer, and the plants' state takes the place of a colour
+    // per instance: WebGPU has eight buffers, and a rooted water plant with its current would need ten.
+    const nv = geo.attributes.position.count, parts = [['sway', 1], ['leaf', 2], ['organ', 4]].filter(([k]) => geo.attributes[k] || k === 'organ');
+    const stride = parts.reduce((n, q) => n + q[1], 0), data = new Float32Array(nv * stride), ib = new THREE.InterleavedBuffer(data, stride);
+    let off = 0;
+    for (const [k, n] of parts) {
+      const src = geo.attributes[k];
+      for (let i = 0; i < nv; i++) for (let j = 0; j < n; j++) data[i * stride + off + j] = src ? src.array[i * n + j] : j === 3 ? BODY : 0;
+      geo.setAttribute(k, new THREE.InterleavedBufferAttribute(ib, n, off)); off += n;
+    }
+    const life = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 4), 4); life.setUsage(THREE.DynamicDrawUsage); geo.setAttribute('iLife', life);
     const im = new THREE.InstancedMesh(geo, mat, this.cap);
     im.count = 0;
     im.castShadow = !this.shadowless;
     // Thin flat ribbons self-shadow into noise: the procedural (non-card) plants only cast.
-    im.receiveShadow = !!(PLANTS[key.split('#')[0]]?.map || PLANTS[key.split('#')[0]]?.model);
+    im.receiveShadow = !!(PLANTS[key.split('#')[0]]?.model);
     im.frustumCulled = false;
     im.name = 'plant:' + key;
-    im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * 3).fill(1), 3);
     if (mat.userData.flowBend) {
       for (const [k, n] of [['flow', 4], ['flowDepth', 1]]) {
         const a = new THREE.InstancedBufferAttribute(new Float32Array(this.cap * n), n);
@@ -1022,7 +533,9 @@ export class Plants {
   async need(ids) {
     const want = [...new Set(ids)].filter((id) => PLANTS[id]?.model && PLANTS[id].lazy && !this.variants[id]);
     fetchModels(want.filter((id) => !this.loads.has(id)).flatMap((id) => PLANTS[id].model));
+    for (const id of ids) plantMapsStart(PLANTS[id]?.material);     // (a leaf without its map is drawn as nothing)
     for (const id of want) await this.loadLazy(id);
+    await plantMapsReady();
   }
 
   // The models that did not arrive, once more (Game.buildTank, before a tank is built).
@@ -1059,8 +572,9 @@ export class Plants {
       }
       g.setAttribute('sway', new THREE.BufferAttribute(sway, 1));
       g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-      const src = part.material;
-      this.addMesh(id + '#' + k, g, plantMaterial({ ...(sp.material ?? {}), map: src.map, normalMap: src.normalMap, ...flowOptions(sp) }));
+      const src = part.material, spec = sp.flower?.blossom;
+      const full = spec ? markBlossoms(g, src.map, spec) : g;
+      this.addMesh(id + '#' + k, sp.under ? joinLeaves(full, src.map, sp.under(), 1 / ((sp.modelSize ?? 1))) : full, plantMaterial({ ...(sp.material ?? {}), map: src.map, normalMap: src.normalMap, ...flowOptions(sp), life: lifeOf(id) }));
     });
     this.variants[id] = parts.length;
   }
@@ -1112,7 +626,7 @@ export class Plants {
     return 'Can’t place here.';
   }
 
-  add(id, pos, { normal = null, scale = null, rot = null, grown = 0.35, surface = 'terrain', health = 1, variant = null, bloom = null } = {}) {
+  add(id, pos, { normal = null, scale = null, rot = null, grown = 0.35, surface = 'terrain', health = 1, variant = null, bloom = null, life = null, dead = 0 } = {}) {
     const nv = this.variants[id] ?? 1;
     const v = variant ?? Math.floor(rand() * nv);
     const im = this.meshes[PLANTS[id].model ? id + '#' + v : id];
@@ -1130,7 +644,7 @@ export class Plants {
     const p = {
       id, pos, reach, normal: normal ? normal.clone() : new THREE.Vector3(0, 1, 0), surface,
       rot: rot ?? rand() * Math.PI * 2, scale: scaleV,
-      grown, health, age: 0, index: im.count, variant: v,
+      grown, health, age: 0, life: life ?? Math.abs(Math.sin(pos.x * 12.9 + pos.z * 78.2 + pos.y * 37.7 + this.list.length) * 43758.5) % 1, dead, index: im.count, variant: v,
     };
     const F = PLANTS[id].flower;
     if (F) p.bloom = unpackBloom(bloom, F) ?? newBloom(F, grown);
@@ -1190,12 +704,27 @@ export class Plants {
     p._q = q; p._s = s;     // (the flower heads follow the plant)
     const m = new THREE.Matrix4().compose(p.pos, q, new THREE.Vector3(s, s, s));
     im.setMatrixAt(p.index, m);
-    // Healthy plants are green; dying ones yellow and brown.
-    const c = new THREE.Color(1, 1, 1).lerp(new THREE.Color(0.85, 0.6, 0.3), clamp(1 - p.health, 0, 1));
-    im.setColorAt(p.index, c);
     im.instanceMatrix.needsUpdate = true;
-    im.instanceColor.needsUpdate = true;
+    p._g = p.grown;
+    this.writeLife(p);
     if (p.bloom) this.flowerDirty(p.id);
+  }
+
+  // The plant's state for its leaves (render/plantlife.js): the clock that carries each leaf from bud to litter, health, size, flower stem, rot.
+  writeLife(p) {
+    const a = this.meshes[this.key(p)].geometry.attributes.iLife, i = p.index * 4;
+    p._l = p.life; p._h = p.health; p._s2 = this.live || !p.bloom ? scapeOf(p.bloom) : 1; p._d = p.dead ?? 0;     // (a portrait is in flower)
+    a.array[i] = p.life; a.array[i + 1] = p.health; a.array[i + 2] = p.grown; a.array[i + 3] = packState(p._d, p._s2);
+    a.needsUpdate = true;
+  }
+  // Redrawn when it has changed enough to see: a leaf opens in dozens of small steps, not in jumps.
+  refresh(p) {
+    if (Math.abs(p.grown - p._g) > 0.004) this.writeInstance(p);
+    else if (Math.abs(p.life - p._l) > 0.0012 || Math.abs(p.health - p._h) > 0.01 || Math.abs((p.dead ?? 0) - p._d) > 0.004 || Math.abs(scapeOf(p.bloom) - p._s2) > 0.015) {
+      const stem = Math.abs(scapeOf(p.bloom) - p._s2) > 0.015;
+      this.writeLife(p);
+      if (p.bloom && stem) this.flowerDirty(p.id);
+    }
   }
 
   // The plant whose base a new plant of species `id` at `point` would stand in, or null. Two plants may brush leaves, but a stem
@@ -1281,7 +810,7 @@ export class Plants {
   // fertility under it). dtMin = game minutes.
   step(dtMin, env, world) {
     this.world = world;
-    const out = { nitrateUse: 0, shade: 0, deaths: [], born: [] };
+    const out = { nitrateUse: 0, shade: 0, deaths: [], gone: [], born: [] };
     const bodies = world.water.bodies, humus = world.humus, days = dtMin / 1440;
     // Day flowers open after the lamp comes on and shut before it goes off; night flowers the other way round (render/flowers.js).
     FLOWER.day.value = dayOpen(env.minute % 1440, env);
@@ -1289,9 +818,18 @@ export class Plants {
     this._stepping = true;
     this.followWater(world);
     for (const p of [...this.list]) {
-      const sp = PLANTS[p.id];
+      const sp = PLANTS[p.id], L = lifeOf(p.id);
       p.age += dtMin;
       p.why = [];
+      if (p.dead) {
+        // A dead plant stands, browns, sinks into itself and is litter in the end (ROT_DAYS; warm and wet, faster).
+        p.dead += (days * PLANT_DAYS) / ROT_DAYS;
+        p.why.push('dead: rotting down to litter');
+        const b = p.bloom;     // its flowers wither with it, a bud dries up
+        if (b && b.stage !== 'rest') { if (b.stage === 'open') { b.stage = 'fade'; b.t = 0; } stepBloom(b, bloomDays(cycleOf(sp.flower)), { health: 0, grown: p.grown, light: 0 }, days); this.flowerDirty(p.id); }
+        if (p.dead >= 0.99) { p.dead = 0.99; out.gone.push(p); } else this.refresh(p);
+        continue;
+      }
       let ok = 1, boost = 0, hum = null;
       const hab = sp.habitat;
       const size = p.grown * p.scale;
@@ -1349,14 +887,18 @@ export class Plants {
       } else if (ok < 0.5) {
         p.health -= rate * (1 - ok) * 3;
       } // In between: the plant stalls but survives.
+      // A bromeliad flowers once: the rosette that did gives its strength to its pups and dies within a year or so.
+      if (p.spent) { p.health = Math.min(p.health, 1 - p.spent); p.spent += (days * PLANT_DAYS) / 450; p.why.push('it has flowered: its pups take over'); }
+      // The leaves' clock: new ones come as fast as the plant thrives, but the old ones age all the same.
+      p.life = (p.life + days * clockRate(L) * clamp(0.45 + 0.55 * ok + 0.25 * boost, 0.45, 1.3)) % 1;
       if (p.health <= 0) {
-        // A dead plant becomes litter where it stood.
-        if (humus && p.surface !== 'wall' && hab !== 'aquatic' && hab !== 'floating') humus.drop(p.pos.x, p.pos.z, 0.5 + size * 1.5);
+        p.health = 0; p.dead = 0.001;
         out.deaths.push(p);
+        this.refresh(p);
         continue;
       }
       if (sp.flower) this.bloomStep(p, sp, env, world, days, { light: lightHere / 0.55, humidity: hum }, out);
-      if (rand() < 0.02) this.writeInstance(p);
+      this.refresh(p);
       // Healthy, full-grown plants spread: runners, plantlets, spores. Fertile ground favours them.
       const sprd = SPREAD[p.id];
       const fertK = p.fert != null ? 0.7 + p.fert * 0.8 : 1;
@@ -1365,7 +907,12 @@ export class Plants {
         if (child) out.born.push(child);
       }
     }
-    for (const p of out.deaths) this.remove(p);
+    for (const p of out.gone) {
+      // what is left of it feeds the ground, or the water, it stood in
+      const hab = PLANTS[p.id].habitat, k = 0.5 + p.grown * p.scale * 1.5;
+      if (humus && p.surface !== 'wall' && hab !== 'aquatic' && hab !== 'floating') humus.drop(p.pos.x, p.pos.z, k);
+      this.remove(p);
+    }
     this._stepping = false;
     this.flushFlowers();
     return out;
@@ -1378,7 +925,7 @@ export class Plants {
   bloomStep(p, sp, env, world, days, c, out) {
     const F = sp.flower;
     const b = p.bloom ??= newBloom(F, p.grown);
-    const ev = stepBloom(b, cycleOf(F), { ...c, season: env.season, health: p.health, grown: p.grown }, days);
+    const ev = stepBloom(b, bloomDays(cycleOf(F)), { ...c, season: env.season, health: p.health, grown: p.grown }, days);
     if (ev === 'drop' || ev === 'blast') {
       const k = (ev === 'drop' ? 0.04 : 0.01) * this.headsOf(p).length;
       if (sp.habitat === 'floating' || sp.habitat === 'aquatic') env.detritus = (env.detritus ?? 0) + k;
@@ -1397,7 +944,7 @@ export class Plants {
     const kind = sp.flower.after, a = AFTER[kind];
     if (!a || rand() >= a.chance) return;
     const child = this.offshoot(p, [0, a.reach, SPREAD[p.id]?.[2] ?? 8], world, a.grown);
-    if (child) { child.from = kind; out.born.push(child); }
+    if (child) { child.from = kind; out.born.push(child); if (kind === 'pup') p.spent = 0.02; }
     // a fallen berry is fruit for the fruit flies (sim/flylife.js)
     if (kind === 'berry' && world.flies && sp.habitat !== 'floating') world.flies.addFruit(p.pos.x, p.pos.z, 0.25);
   }
@@ -1419,24 +966,25 @@ export class Plants {
     if (c && Math.abs(c.g - p.grown) < 0.03) return c.list;
     const F = PLANTS[p.id].flower, r = rng(1 + Math.floor((p.bloom?.j ?? 0.5) * 1e6));
     const raw = F.heads ? F.heads(r, p.grown) : [[0, 0, 0, 0, 1, 0, 1]];
-    const g = this.meshes[this.key(p)]?.geometry, pa = g?.attributes.position, sa = g?.attributes.sway;
+    const g = this.meshes[this.key(p)]?.geometry, pa = g?.attributes.position, sa = g?.attributes.sway, oa = g?.attributes.organ;
     const UP = V(0, 1, 0);
     const list = raw.map(([x, y, z, dx = 0, dy = 1, dz = 0, s = 1]) => {
       const local = V(x, y, z);
-      let sw = 0;
+      let sw = 0, at = null;
       if (pa && sa) {
-        let best = Infinity;
+        let best = Infinity, bi = -1;
         for (let i = 0; i < pa.count; i++) {
           const d = (pa.getX(i) - x) ** 2 + (pa.getY(i) - y) ** 2 + (pa.getZ(i) - z) ** 2;
-          if (d < best) { best = d; sw = sa.getX(i); }
+          if (d < best) { best = d; sw = sa.getX(i); bi = i; }
         }
+        if (oa && bi >= 0 && oa.getW(bi) === SCAPE) at = V(oa.getX(bi), oa.getY(bi), oa.getZ(bi));    // (it rides on its stem, which comes up with the bud)
       }
       // Head frame as flowering.js headMatrix: +Y the facing, +Z (the dorsal sepal of a bilateral flower) as near plant-local
       // up as the facing allows; only a head that faces straight up (no top) gets a random turn about its axis.
       const spin = r() * Math.PI * 2, dir = V(dx, dy, dz).normalize();
       const q = new THREE.Quaternion().setFromRotationMatrix(headMatrix([0, 0, 0, dir.x, dir.y, dir.z, 1]));
       if (Math.abs(dir.y) > 0.95) q.multiply(new THREE.Quaternion().setFromAxisAngle(UP, spin));
-      return { local, q, s, sw };
+      return { local, q, s, sw, at };
     });
     p._heads = { g: p.grown, list };
     return list;
@@ -1445,7 +993,7 @@ export class Plants {
   drawFlowers(id) {
     const OPEN = { stage: 'open', t: 0.5 };
     const sp = PLANTS[id], F = sp.flower;
-    if (!F) return;
+    if (!F?.build) return;
     const show = this.list.filter((p) => p.id === id && p.bloom && p._q && bloomLook(p.bloom).show);
     let fm = this.flowers[id];
     if (!fm && !show.length) return;
@@ -1469,9 +1017,10 @@ export class Plants {
       const pal = F.palettes?.[pi] ?? [0xf4f0e8, 0xe0a0b0, 0xf0c040];
       if (p._pal?.k !== pi + j) p._pal = { k: pi + j, v: pal.slice(0, 3).map((h) => packRGB(h, j)) };
       const P = [p._pal.v[0], p._pal.v[1], p._pal.v[2], (pal[4] ?? 0) * 64 + (pal[3] ?? 0) * 8 + mode * 2 + tr];     // surface style, pattern code (render/flowers.js)
-      const ph = p.index * 1.618;
+      const ph = p.index * 1.618, stem = this.live ? scapeSize(scapeOf(b)) : 1;
       for (const h of this.headsOf(p)) {
-        hp.copy(h.local).multiplyScalar(p._s).applyQuaternion(p._q).add(p.pos);
+        hp.copy(h.local); if (h.at) hp.sub(h.at).multiplyScalar(stem).add(h.at);
+        hp.multiplyScalar(p._s).applyQuaternion(p._q).add(p.pos);
         hq.copy(p._q).multiply(h.q);
         fm.put(hp, hq, p._s * h.s * look.scale, P, [look.open, look.fade > 0 ? look.fade : -look.green, look.petals, packSway(amp * h.sw * h.sw, speed, ph, ph * 1.3)]);
       }
@@ -1507,7 +1056,7 @@ export class Plants {
   }
 
   serialize() {
-    return this.list.map((p) => ({ id: p.id, pos: p.pos.toArray().map((v) => +v.toFixed(2)), n: p.normal.toArray().map((v) => +v.toFixed(3)), s: p.surface, v: p.variant, r: +p.rot.toFixed(2), sc: +p.scale.toFixed(2), g: +p.grown.toFixed(2), h: +p.health.toFixed(2), ...(p.bloom ? { b: packBloom(p.bloom) } : {}) })).concat(this.kept);
+    return this.list.map((p) => ({ id: p.id, pos: p.pos.toArray().map((v) => +v.toFixed(2)), n: p.normal.toArray().map((v) => +v.toFixed(3)), s: p.surface, v: p.variant, r: +p.rot.toFixed(2), sc: +p.scale.toFixed(2), g: +p.grown.toFixed(2), h: +p.health.toFixed(2), l: +p.life.toFixed(3), ...(p.dead ? { d: +p.dead.toFixed(3) } : {}), ...(p.spent ? { sp: +p.spent.toFixed(3) } : {}), ...(p.bloom ? { b: packBloom(p.bloom) } : {}) })).concat(this.kept);
   }
 
   clear() {

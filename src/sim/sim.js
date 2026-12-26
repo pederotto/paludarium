@@ -145,7 +145,7 @@ export class Sim {
     // --- Plants ------------------------------------------------------
     const pout = W.plants.step(d, E, W);
     this.plantOut = pout;
-    E.detritus += pout.deaths.length * 0.8;
+    E.detritus += pout.gone.length * 0.8;     // (once it has rotted)
     for (const p of pout.deaths) W.log(`A ${plantName(p.id)} died.`, 'bad');
     for (const p of pout.born) if (rand() < 0.3) W.log(`A ${plantName(p.id)} spread and put out a new plant.`, 'good');
     this.eco.step(d, light);

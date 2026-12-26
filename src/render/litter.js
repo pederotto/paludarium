@@ -91,6 +91,7 @@ export class LitterView {
         const y = W.terrain.heightAt(x, z);
         if (W.water.surfaceAt(x, z, 0.3) > y + 0.1) continue;
         const nrm = W.terrain.normalAt(x, z);
+        if (nrm.y < 0.55) continue;     // (a leaf does not lie on a face steeper than about 57 degrees: it slid down)
         q.setFromUnitVectors(up, nrm);
         q.multiply(new THREE.Quaternion().setFromAxisAngle(up, r() * 6.283));
         q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (r() - 0.5) * 0.5));

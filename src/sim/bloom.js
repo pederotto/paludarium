@@ -93,7 +93,7 @@ export function dayOpen(m, env) {
 // What follows a bloom: the chance of a new plant, how far from the parent (cm) and how big it starts.
 export const AFTER = {
   keiki: { chance: 0.35, reach: 3, grown: 0.15 },   // a plantlet on the old flower stem
-  pup: { chance: 0.5, reach: 4, grown: 0.12 },      // a bromeliad pup at the base
+  pup: { chance: 1, reach: 4, grown: 0.12 },      // a bromeliad pup at the base
   seed: { chance: 0.12, reach: 10, grown: 0.04 },   // a seedling a little way off
   berry: { chance: 0.15, reach: 8, grown: 0.04 },   // a seedling where a berry fell
 };
