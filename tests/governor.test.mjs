@@ -165,3 +165,48 @@ test('a GPU busy with something other than pixels (frames as slow at any scale) 
   gov.set({ q: 2, scale: 1, cap: 60 });
   assert.equal(gov.pixelFloor, 0, 'a level set by hand forgets it');
 });
+
+// --- The probe (25 Dec 2026): a browser that hands out 30 frames a second is not a slow GPU. ---
+// As run(), but a held frame takes `idle` ms (what the browser gives when nothing is drawn). Returns the changes and how many probes there were.
+function runProbed(gov, clock, ms, idle, seconds, gpu) {
+  const changes = []; let probes = 0, was = 0, n = 0;
+  for (let t = 0; t < seconds * 1000;) {
+    if (gov.hold > 0 && !was) probes++;
+    was = gov.hold;
+    const dt = gov.hold > 0 ? idle : typeof ms === 'function' ? ms(gov.level) : ms;
+    clock.t += dt; t += dt;
+    if (gpu !== undefined && n++ % 4 === 0) gov.gpu(gpu);
+    const c = gov.frame(dt / 1000, 8);
+    if (c) changes.push({ at: Math.round(clock.t / 1000), ...c });
+  }
+  return { changes, probes };
+}
+
+test('a laptop on a low battery (Chrome gives every page 30 a second) keeps its picture, though the GPU answers after half a frame', () => {
+  const { gov, clock } = make({ probe: true });
+  const r = runProbed(gov, clock, 33.4, 33.3, 600, 17.2);
+  assert.deepEqual(r.changes, []);
+  assert.deepEqual(gov.level, { q: 2, scale: 1, cap: 60 });
+  assert.ok(r.probes >= 1 && r.probes <= 3, `${r.probes} probes in ten minutes`);
+  const old = make(); assert.ok(runProbed(old.gov, old.clock, 33.4, 33.3, 600, 17.2).changes.length > 2, 'without the probe it walked down');
+});
+
+test('a GPU that really is too slow still steps down, after one look', () => {
+  const { gov, clock } = make({ probe: true });
+  const r = runProbed(gov, clock, pixels(34), 16.7, 20, 30);
+  assert.equal(r.probes, 1); assert.ok(r.changes.length >= 1 && r.changes[0].scale < 1, JSON.stringify(r.changes));
+  assert.ok(r.changes[0].at <= 12, `first step after ${r.changes[0].at} s`);
+});
+
+test('plugged in again: the pace is forgotten and a slow GPU is dealt with as before', () => {
+  const { gov, clock } = make({ probe: true });
+  runProbed(gov, clock, 33.4, 33.3, 60, 17.2); assert.ok(gov.pace > 30);
+  runProbed(gov, clock, 16.7, 16.7, 30, 10); assert.equal(gov.pace, 0); assert.deepEqual(gov.level, { q: 2, scale: 1, cap: 60 });
+  clock.t += 200000; assert.ok(runProbed(gov, clock, pixels(40), 16.7, 60, 36).changes.length >= 1);
+});
+
+test('at the pace of the browser a GPU that cannot keep even that up is given less', () => {
+  const { gov, clock } = make({ probe: true });
+  runProbed(gov, clock, 33.4, 33.3, 30, 17.2);
+  assert.ok(runProbed(gov, clock, pixels(60), 33.3, 30, 55).changes[0].scale < 1);
+});

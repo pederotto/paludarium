@@ -1,1 +1,1 @@
-{"zacco": {"finish": {"finOpacity": 0.6}}, "tanichthys": {"finish": {"finOpacity": 0.6}}, "bedotia": {"finish": {"finOpacity": 0.6}}, "bullhead": {"finish": {"finOpacity": 0.8}}}
+{"zacco": {"finish": {"finOpacity": 0.6}}, "tanichthys": {"finish": {"finOpacity": 0.6}}, "bedotia": {"finish": {"finOpacity": 0.6, "nmapStrength": 0.5, "matteBlack": {"rough": 0.46, "coat": 0}, "rough": 0.44}}, "bullhead": {"finish": {"finOpacity": 0.8, "nmapStrength": 0.5, "matteBlack": {"rough": 0.46, "coat": 0}, "rough": 0.44}}}

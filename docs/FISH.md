@@ -25,6 +25,40 @@ Sources: Di Santo et al. 2021 (doi 10.1073/pnas.2113206118), Seo et al. 2026 (do
 - The shading normal bends with the body, so light runs along the flank.
 - No clear coat under water (`swimFinish`).
 
+## The backbone (`src/sim/fishspine.js`, `src/render/creatures/fishskel.js`)
+Every fish is drawn by a skeleton: a skull that does not bend, one bone a vertebra (24 to 40, counted where a count is published), eight stations along the tail's
+rays. The bones keep their length, the flesh swells on the hollow side and thins on the other, and the red muscle of each side has its own timing. Bends of a turn
+pass from the skull to the tail; an escape bends the whole side at once.
+
+| | Real fish (source) | Drawn |
+|---|---|---|
+| Tail tip sweep | the style's, 0.16 to 0.20 of the length (Di Santo 2021) | the same: the midline lies on the measured path |
+| Sway of the snout | 0.03 of the length (Di Santo 2021) | 0.044 to 0.056: more than real |
+| Bend at one joint, front / middle / rear | 0.63 / 1.10 / 2.45 degrees (largemouth bass) | 0.86 / 1.41 / 2.15 degrees |
+
+The bend was worked out without the bass's numbers, so they check it. Where a body ends and its tail fin starts is a number in `PLAN`; for the built fish
+`tests/fishbuild.test.mjs` holds it to the mesh, for a model `tools/steps/fish-outline.mjs` measures it.
+
+## Skin, scales and fins (`tools/fish/`)
+What made the fish look rough, found with close-ups in a finished tank: pigment turned into dents (an edge filter over the picture used as relief), fins as opaque
+plates with torn edges, white leftovers of the pictures, and seven fish with no scales, mouth or gill cover at all.
+
+- **Built** (`node tools/fish/build.mjs [ids]`, all twelve in about 10 s): neon, cardinal, ember, celestial pearl danio, corydoras, otocinclus, the four bettas, pygmy
+  sunfish, clown loach. `species.mjs` holds each one's outline, fins, eye, scale counts and colours; `shape.mjs` makes the mesh, `paint.mjs` the three pictures
+  (colour with the fins' density, relief, surface). Near mesh 5 400 to 8 700 vertices, far mesh 1 200 to 2 100.
+- **From the owner's pictures** (`node tools/fish/photo-skin.mjs`): pale chub and White Cloud Mountain minnow. Same bodies and pictures, new relief, surface, fins, back.
+- **Toned down**: rainbowfish and bullhead, half the relief and one smoothness (`art-src/creatures-sets/overrides.json`).
+
+Rules that came out of it:
+1. A scale's relief is a slope of about five degrees at the scale's own size and nothing finer. Never make a relief map from a picture's edges.
+2. Silver is a mask (guanine under the scales), read as metal by `finish.fishSkin` in `render/creatures/material.js`; blue and green flashes are a second mask that
+   shifts with the angle. The red, black and yellow pigment does not shine.
+3. The membrane of a fin is nearly clear, the rays carry the colour and fork toward the edge; the density sits in the colour picture's alpha.
+4. A picture projected from the side streaks across the back: smooth it there and look at the fish from above.
+5. Judge a fish in a tank (`tools/steps/fish-look.mjs`, both graphics paths), then bent and far away (`tools/steps/fish-poses.mjs`). The bench under water draws bodies too dark.
+
+Depth, eye and fin places were measured by eye on free photographs named in `species.mjs` (measured only: no pixel of them is in the game) and on FishBase's counts.
+
 ## Speed, rest and time of day
 Body lengths (BL) a second, nine species in one tank (`tools/steps/fish-start.mjs`, 25 Dec 2026). A real school of 7 cm fish cruises at about 1 BL/s (Nadler 2018).
 
@@ -53,22 +87,23 @@ Fish hung in one place for minutes or were set down elsewhere by the safety net.
 2. A fish whose depth lay just under the top of a root had every step undone: now it keeps its height and glides over.
 3. A fish inside a piece's cells (the grid is thicker than the piece) could not leave: it swims out the nearest way (`Animals.swimOut`).
 4. A bottom fish tested the ground at its present height, so every uphill spot was "in the ground": `S.low`.
-5. A fish that wanted into the glass or a jet stood before it: it turns along it (`m.turned`, `sim/fishmind.js`).
+5. A fish that brushed the corner of a root slid along it, but its whole speed was cut to a third in every step: it now loses only the part that goes into the root.
+6. A fish that wanted into the glass or a jet stood before it: it turns along it (`m.turned`, `sim/fishmind.js`).
 
 `tools/steps/set-fish.mjs` on finished tanks, version 34fb17c against this one, all animals:
 
-| Tank (animal time) | Moved by the safety net | Longest a fish hung still |
+| Tank (240 s of animal time, seed 5) | Moved by the safety net | Longest a fish hung still |
 |---|---|---|
-| Blackwater (240 s) | 26 → 6 | 94 s → 4 s |
-| Orinoco (150 s) | 20 → 3 | 49 s → 4 s |
-| Everglades (150 s) | 6 → 0 | 147 s → 4 s |
-| Cascade (150 s) | 0 → 1 | 99 s → 0 s |
+| Blackwater | 26 → 0 | 94 s → 2 s |
+| Orinoco | 20 (in 150 s) → 0 | 49 s → 1 s |
+| Everglades (150 s before, 120 s now) | 6 → 0 | 147 s → 1 s |
 
-One run each. What is left in Blackwater is mostly one corydoras in one nook at the front glass.
+Two other seeds of each, 120 s: 0 to 3 moved, no fish still for more than 4 s. Hillstream loach in Cascade: 2 moved in 120 s.
 
 ## Open
-1. **Bodies.** Neon, cardinal, ember, celestial pearl danio, cory, otocinclus and betta are still procedural: no mouth, gill cover or scales, plate fins with a stepped base. They wait for the owner's models.
-2. No skeleton or muscles in any fish: the wave and the C are shader curves fitted to measured fish, not bones.
-3. No change of heading per kick.
-4. Cruising speed by body size, top escape speed and resting shares have no source yet (`est`).
-5. The clown loach's model has no separate fins, so its fins only follow the body.
+1. **Bodies.** The built fish are drawn from measurements, not from scans. A good model or a set of photographs from the owner would still improve them, the betta's head first.
+2. Guppy: the rim of the tail is still ragged in some strains. Hillstream loach: colour only, no relief or surface picture.
+3. The rainbowfish's and bullhead's pictures are patchworks from the generator: toned down, not repainted.
+4. The muscles' timing is computed and tested, but shows only as the swelling of the flank.
+5. No change of heading per kick.
+6. Cruising speed by body size, top escape speed and resting shares have no source yet (`est`).

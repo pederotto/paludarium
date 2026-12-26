@@ -40,7 +40,7 @@ import { herpSpot, depthCap, depthOk, deepWithin } from './placement.js';
 import { HABITAT } from '../content/habitats.js';
 import { restStep, isNight, REST_LABEL, LARVA_REST, FISH_RESTS } from './swimrest.js';
 import { dielActivity, asleepBy, callMood, fishPace } from '../util/diel.js';
-import { escapeStart, escapeStep, latency, packBend, RECOVER, WARY, FOLLOW } from '../util/fishstart.js';
+import { escapeStart, escapeStep, startBend, latency, RECOVER, WARY, FOLLOW } from '../util/fishstart.js';
 import { SKINK, skinkMind, skinkThink, skinkRefugeOk } from './skink.js';
 import { freeWalledIn } from './walledin.js';
 import { stuckIntent, asleep, HOLD_CAP, STILL_CM, STILL_PER_SIZE, STILL_S } from './stuckintent.js';
@@ -57,7 +57,8 @@ import { ITEMS, isItem, dietOf, eatsItem } from '../content/foods.js';
 import { filterDrift, filterAvoid } from './filterflow.js';
 import { fishMind, fishThink, fishOwn, fishCarry, fishAfter, REST_LABEL as FISH_REST } from './fishmind.js';
 import { flowSenses } from './currentat.js';
-import { fishStyle, fishGaitState, fishGaitStep, waveAmp, packFins, ENVELOPE } from '../util/fishgait.js';
+import { fishStyle, fishGaitState, fishGaitStep, waveAmp, packFins } from '../util/fishgait.js';
+import { spinePlan, turnBendState, turnBendStep, BEND_N } from './fishspine.js';
 import { rand, simNow, simClock } from '../util/rng.js';
 import { keepGood } from '../util/netfile.js';
 import { makeField, buildField, descend, cellOf } from './flowfield.js';
@@ -731,22 +732,20 @@ export function createSpeciesMesh(scene, id, { cap = null, morph = null } = {}) 
 }
 
 // The turning rig a species' mesh is built with (render/creatures/instanced.js turnFinish): four-legged walkers swing their legs round
-// the pivot in a turn (`turnSweep`: the body plan, measured on the mesh), and a fish gets the rig2 bend channel for the C-bend of a
-// turn (head yaw unused; its length is measured on the mesh). Insects, crabs and shrimp step round with their own leg rigs.
+// the pivot in a turn (`turnSweep`: the body plan, measured on the mesh). A fish bends by its backbone (swimFinish). Insects, crabs and shrimp step round with their own leg rigs.
 export function turnRigFinish(sp) {
   const plan = planOf(sp), a = sp.anim ?? {};
   if ((plan === 'anuran' || plan === 'caudate' || plan === 'lizard') && a.stride && (a.legAxis ?? 'z') === 'z') return { turnSweep: plan };
   if (plan === 'decapod' && sp.kind === 'crab' && a.stride && a.legAxis === 'x') return { turnSweep: plan };
-  if (plan === 'fish' && !a.rig2) return { rig2: { neck: 0, s0: 0, s1: 0.02, neckY: 0 } };
   return {};
 }
 
-// What a swimmer's mesh is built with on top of its body's own finish (`len`: the mesh's length, cm): the measured body wave
-// (util/fishgait.js) and fins that live (fishfins.js). And no varnish: skin under water has nearly the water's own refractive index, so the
+// What a swimmer's mesh is built with on top of its body's own finish (`len`: the mesh's length, cm): its backbone (sim/fishspine.js; a guppy's
+// tail fin starts where its strain's own model says) and fins that live (fishfins.js). And no varnish: skin under water has nearly the water's own refractive index, so the
 // glossy clear coat that is right on a wet frog in the air made every fish look like painted plastic; what a fish shows is its silver.
 export function swimFinish(sp, id, len, finish = {}) {
   if (sp.kind !== 'swim') return {};
-  return { undulate: ENVELOPE, coat: Math.min(finish.coat ?? 0, 0.06), coatRough: Math.max(finish.coatRough ?? 0, 0.35), rough: Math.max(finish.rough ?? 0, 0.34), ...(finish.finFlow ? { finFlow: { ...finish.finFlow, rows: true } } : sp.group === 'Fish' ? { finFlow: finFlowFor(len) } : {}) };
+  return { spine: { id: id.split(':')[0], ...(id.startsWith('guppy') ? { own: true } : {}) }, coat: Math.min(finish.coat ?? 0, 0.06), coatRough: Math.max(finish.coatRough ?? 0, 0.35), rough: Math.max(finish.rough ?? 0, 0.34), ...(finish.finFlow ? { finFlow: { ...finish.finFlow, rows: true } } : sp.group === 'Fish' ? { finFlow: finFlowFor(len) } : {}) };
 }
 export const swimWave = (sp, id) => (sp.kind === 'swim' ? 2 / fishStyle(id).wave : sp.anim?.wave ?? 1);
 
@@ -1828,6 +1827,8 @@ export class Animals {
     a.turnMix = (a.turnMix ?? 0) + (tau - (a.turnMix ?? 0)) * Math.min(1, dtR / 0.03);
     if (!tau && Math.abs(a.turnMix) < 1e-3) a.turnMix = 0;
     a.turnPose = turnPose(tf.plan, a.turnW, tf.maxRate, dtR, (a.turnPs ??= {}));
+    // A fish lies along the path it swims: the bend starts behind the skull and passes back as it goes through (sim/fishspine.js). An escape bends it itself.
+    if (sp.kind === 'swim' && !a.esc) turnBendStep(a.tb ??= turnBendState(), spinePlan(a.sp), a.turnW, a.vel.length() / this.fishLen(a, sp), dtR);
   }
 
   mediumOf(sp) {
@@ -2107,10 +2108,12 @@ export class Animals {
       if (free(a.pos.x, prev.y, a.pos.z)) { a.pos.y = prev.y; a.vel.y = 0; }
       else {
         const t = [[a.pos.x, prev.y, prev.z], [prev.x, prev.y, a.pos.z], [prev.x, a.pos.y, prev.z]];
-        const hit = t.find(([x, y, z]) => free(x, y, z));
+        const hit = t.find(([x, y, z]) => free(x, y, z)), u0 = Math.hypot(a.vel.x, a.vel.z);
         if (hit) a.pos.set(hit[0], hit[1], hit[2]); else a.pos.copy(prev);
-        a.vel.multiplyScalar(0.3);
-        a.wander += (rand() < 0.5 ? -1 : 1) * (0.8 + rand());
+        // It loses the part of its speed that goes into the piece and slides on with the rest. (All of it was cut to a third in every step, which held a fish that
+        // brushed the corner of a root at 0.04 cm/s, its course thrown about, until the safety net moved it.) Head on, it turns away.
+        if (hit === t[0]) { a.vel.z = 0; a.vel.y = 0; } else if (hit === t[1]) { a.vel.x = 0; a.vel.y = 0; } else a.vel.multiplyScalar(0.3);
+        if (Math.hypot(a.vel.x, a.vel.z) < 0.4 * u0) a.wander += (rand() < 0.5 ? -1 : 1) * (0.8 + rand());
       }
     }
     const hs = Math.hypot(a.vel.x, a.vel.z);
@@ -2152,6 +2155,9 @@ export class Animals {
     }
     const e = a.esc, W = this.world, FS = this._fs, st = fishStyle(a.sp), g = a.fg ??= fishGaitState(a.phase);
     escapeStep(e, dtS);
+    const tb = a.tb ??= turnBendState();
+    for (let i = 0; i < BEND_N; i++) tb.c[i] = startBend(e, i / (BEND_N - 1));
+    tb.now = tb.c[0]; a.turnW = 0;                                      // (what is left of the C at the end goes on down the body like any turn's)
     const step = e.u * dtS, nx = a.pos.x + Math.sin(e.yaw) * step, nz = a.pos.z + Math.cos(e.yaw) * step;
     FS.W = W; FS.occ = this.avoid && this.occ.count ? this.occ : null; FS.a = a; FS.low = sp.band === 'bottom';
     if (FS.ok(nx, a.pos.y, nz)) { a.pos.x = nx; a.pos.z = nz; } else { e.u *= 0.4; if (e.t > e.T1 + e.T2) e.done = true; }      // (something in the way: it stops short)
@@ -6249,14 +6255,14 @@ export class Animals {
         a.wph = (a.wph ?? a.phase) + dt * (swimming ? 5 + rel * 7 : 3 + rel * 4) * 2 * (a.herp ? 0.5 + (a.hgill ?? 0.3) * 1.4 : 1) * (a.sm ? 1 + 2.4 * (a.sFeed ?? 0) : 1);
         if (walker && !swimming && (a.speedNow ?? 0) > 0.05) a.wph = (a.gait ?? 0) + a.phase;
         // A fish: the wave and the fins its own swimming asks for (swim(), util/fishgait.js).
-        let gait = a.gait ?? 0, fbend = 0;
-        if (sp.kind === 'swim' && a.fg && !a.stranded) { a.wph = a.fg.phase; amp = waveAmp(a.fg, this.fishLen(a, sp) / sc); if (sp.group === 'Fish') { gait = packFins(a.fg); if (a.esc) fbend = packBend(a.esc.c); } }
+        let gait = a.gait ?? 0;
+        if (sp.kind === 'swim' && a.fg && !a.stranded) { a.wph = a.fg.phase; amp = waveAmp(a.fg, this.fishLen(a, sp) / sc); if (sp.group === 'Fish') gait = packFins(a.fg); }
         // Legs: stretched out through the first part of a hop and tucked in
         // for the landing; a swimming frog kicks.
         let hop = 0;
         if (a.hop) hop = hopLegs(a.hop.t);
         else if (sw) hop = sw.hop;
-        let pos = a.pos, packed = sp.group === 'Fish' ? fbend : hop;
+        let pos = a.pos, packed = sp.group === 'Fish' ? 0 : hop;
         if (VIS.has(sp.kind) || sp.kind === 'crawlWater' || sp.kind === 'crawlLand' || sp.kind === 'crab' || sp.kind === 'fly') {
           const v = this.vis(a, sp, dt / this.tf);
           if (VIS.has(sp.kind) && !a.swimming) {
@@ -6400,8 +6406,10 @@ export class Animals {
             if (n >= 6) this.tails.splice(this.tails.findIndex((t) => t.sp === id), 1);
             this.tails.push({ sp: id, pos: pos.clone(), q: q.clone(), sc, age: 0, phase: 0, vy: 0, wall: !!a.wallMode, cut: 0.5 + 0.5 * 0.1, lie: false });
           }
+        } else if (cm?._lo?.finish?.spine) {
+          cm.put(pos, q, sc, a.wph, amp, gait, packed, cam ? cam.distanceToSquared(a.pos) : 1e9, 0, 0, 0, 0, 1, 0, 0, 0, 0, a.tb?.c ?? null);      // (a fish: its beat and the bend along its backbone)
         } else if (cm?._lo?.finish?.rig2) {
-          // A body that bends without a mind steering its head (a fish, the skink): the turn's C-bend and tail, and the legs' turning mix.
+          // A body that bends without a mind steering its head (the skink): the turn's C-bend and tail, and the legs' turning mix.
           const tp = a.turnPose ?? NO_TURN, [hy2, bend2, tail2] = limitRig(planOf(sp), tp[0] + (a.visYaw ?? 0), tp[1], tp[2]);
           cm.put(pos, q, sc, a.wph, amp, gait, packed, cam ? cam.distanceToSquared(a.pos) : 1e9, hy2, 0, bend2, tail2, 1, 0, 0, 0, a.turnMix ?? 0);
         } else cm.put(pos, q, sc, a.wph, cm?._lo?.finish?.turnSweep?.inY ? a.turnMix ?? 0 : amp, a.gait ?? 0, packed, cam ? cam.distanceToSquared(a.pos) : 1e9);   // (a frog's anim.y: the turning mix)

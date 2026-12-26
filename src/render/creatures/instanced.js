@@ -50,14 +50,14 @@ import { Fn, attribute, positionLocal, normalLocal, float, vec3, vec4, sin, cos,
 import { bodyGeometry } from './mesher.js';
 import { packAnim, unpackAnim, rig2Pack, TURN_Q } from '../../util/gait.js';
 import { limbFrame, turnFrame } from '../../util/turn.js';
-import { FIN_Q } from '../../util/fishgait.js';
-import { BEND_Q } from '../../util/fishstart.js';
+import { FIN_Q, ENVELOPE } from '../../util/fishgait.js';
 
 const SWIM_WAVE = 2.2;     // waves per body length x 2 of a swimming caudate (wavelength 0.9 of the body)
 import { PLANS } from '../../util/bodyplan.js';
 import { requestBody } from './meshpool.js';
 import { creatureMaterial, qrot, rig2Unpack } from './material.js';
 import { skeletonRig, poseBones, poseStroke, ROW_FLOATS } from './skeleton.js';
+import { SpineRows, spineFinish, spineVertex } from './fishskel.js';
 import { SKIN, boneData, boneTexture, rows, live, skinGeometry, skinVertex } from './skin.js';
 
 // anim.w carries the hop extension and, above it, the packed pose bits (packAnim, in util/gait.js, which says how).
@@ -76,6 +76,7 @@ export class CreatureMesh {
       else { cap = this.skinCap; live.add(this); }
       this.inY = !!finish.turnSweep?.inY;
     }
+    this.bones = finish.spine && !this.skinRig ? new SpineRows(finish.spine) : null;      // (a fish: its backbone's poses, fishskel.js)
     this.finish = finish;                 // (as resolved for this geometry: Animals.draw reads which turning channels it has)
     const g = new THREE.InstancedBufferGeometry();
     for (const k of Object.keys(geometry.attributes)) g.setAttribute(k, geometry.attributes[k]);
@@ -123,11 +124,11 @@ export class CreatureMesh {
     // Only its own (per-instance) buffers: the vertex attributes and index are the species' cache, drawn by other tanks'
     // and portraits' geometries too, and three destroys every attribute of a disposed geometry on the GPU ("Buffer used in
     // submit while destroyed", journey on WebGPU, N20).
-    this._onUnload = () => { this.material.removeEventListener('dispose', this._onUnload); disposeOwn(this.geometry); };
+    this._onUnload = () => { this.bones?.begin(); this.material.removeEventListener('dispose', this._onUnload); disposeOwn(this.geometry); };
     this.material.addEventListener('dispose', this._onUnload);
   }
 
-  begin() { this.n = 0; }
+  begin() { this.n = 0; this.bones?.begin(); }
 
   // `st`: the stroke of a swimming body (util/gait.js swimPose().stroke), for a mesh skinned by a `bind: 'swim'` skeleton.
   put(pos, quat, scale, a0 = 0, a1 = 0, a2 = 0, a3 = 0, b0 = 0, b1 = 0, b2 = 0, b3 = 0, c0 = 1, c1 = 0, c2 = 0, c3 = 0, c4 = 0, st = null) {
@@ -141,6 +142,11 @@ export class CreatureMesh {
       if (this.skinRig.stroke) poseStroke(this.skinRig, st, boneData, row * ROW_FLOATS, st?.info ?? null);    // (info: the limbs' tips, for whoever asked)
       else { const u = unpackAnim(a3); poseBones(this.skinRig, { phase: a2, tau: this.inY ? a1 : c4, hop: u.hop, calm: u.calm, pose: u.pose, yaw: b0, pitch: b1, bend: b2, tail: b3, tailF: c0, piece: c2, lift: c3, feet: st?.feet, peel: st?.peel, gape: st?.gape }, boneData, row * ROW_FLOATS); }   // (b0 … c3: the rig2 channels, a lizard's axial bones: lizardpose.js)
       a1 = row;
+    } else if (this.bones) {
+      // a fish: a1 is half the sweep of its tail tip (cm), st the bend along its body (sim/fishspine.js) or null
+      const amp = a1;
+      a1 = this.bones.put(a0, amp, st);
+      if (this.finish.finFlow) a3 = amp;
     }
     this.iAnim.setXYZW(i, a0, a1, a2, a3);
     if (this.iAnim2) { const [pa, pb] = rig2Pack(b2, b3, c0, c1, c2, c3, c4); this.iAnim2.setXYZW(i, b0, b1, pa, pb); }
@@ -155,10 +161,11 @@ export class CreatureMesh {
       a.needsUpdate = true;
     }
     if (this.skinRig && this.n) boneTexture.needsUpdate = true;
+    this.bones?.end();
   }
 
   // (gives its rows of the bone texture back)
-  releaseSkin() { if (this.skinRig) { rows.free(this.row0, this.skinCap); live.delete(this); this.skinRig = null; this.skinCap = 0; } }
+  releaseSkin() { this.bones?.begin(); if (this.skinRig) { rows.free(this.row0, this.skinCap); live.delete(this); this.skinRig = null; this.skinCap = 0; } }
 
   dispose() {
     this.releaseSkin();
@@ -182,9 +189,11 @@ function hasTranslucent(geometry, finish) {
 //     round the pivot (the hips, mesh z `pz`) instead of back along the body, by the turning mix tau (util/turn.js footRig), so a
 //     planted foot stays where it was put; R is the farthest foot's distance from the pivot. tau rides in the rig2 vector (A's
 //     top bits, util/gait.js rig2Pack) or, for a body without one (`inY`: frogs, whose body wave is unused), in anim.y.
-//   finish.rig2 without `len`: the body's length along z, from the geometry (a fish's C-bend in a turn).
+//   finish.rig2 without `len`: the body's length along z, from the geometry.
+//   finish.spine = { id }: the backbone this body is drawn with (fishskel.js spineFinish), fitted to the geometry's length.
 // A mesh without the rig attribute (or without four legs) gets neither.
 function turnFinish(finish, geometry) {
+  if (finish.spine) { finish = { ...finish, spine: spineFinish(finish.spine, geometry) }; if (!finish.spine) delete finish.spine; }
   if (!finish.turnSweep && !(finish.rig2 && finish.rig2.len == null)) return finish;
   const P = geometry.attributes.position?.array, R = geometry.attributes.rig?.array;
   const out = { ...finish };
@@ -250,11 +259,10 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
   const swimmer = !!(rig2?.len && !finish.invert && legAxis !== 'x' && !skin);   // a newt, salamander or axolotl (legs, a tail; swims)
   const side = legAxis === 'x';
   const inv = finish.invert ?? null;
-  // finish.undulate (a fish, a tadpole): the measured sweep along the body, [a, b, c] of a + b s + c s^2 (util/fishgait.js ENVELOPE), and the
-  // shading normal turns with the bending body, so light runs along the flank as it swims (left as modelled, a beating tail was lit as if still).
-  const und = skin || side ? null : finish.undulate ?? null;
-  const vSlope = und ? varyingProperty('float', 'vSlope') : null;     // how far round the bent body has turned at this vertex (radians about y)
-  const arc = und && rig2?.z1 != null;                                // a fish: anim.w is the bend of its escape (util/fishstart.js packBend), not a packed pose
+  // finish.spine (a fish, a tadpole): every slice of the body hangs on a backbone the CPU posed (fishskel.js), and the shading normal turns with it, so light
+  // runs along the flank as it swims (left as modelled, a beating tail was lit as if still). anim.y is its row of poses.
+  const bones = skin || side ? null : finish.spine ?? null;
+  const vSlope = bones ? varyingProperty('float', 'vSlope') : null;     // how far round the bent body has turned at this vertex (radians about y)
   const vCurl = inv?.curl ? varyingProperty('float', 'vCurl') : null;   // the curl's angle at this vertex, for its normal
   m.positionNode = Fn(() => {
     const spine = rig.x, leg = rig.y, legT = rig.z;
@@ -262,14 +270,13 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
     const p = positionLocal.toVar();
     // Head and body steering (finish.rig2): the head turns about the neck on its own, the body curves into a C, the tail swings.
     const ts = finish.turnSweep && !finish.invert && !side ? finish.turnSweep : null;
-    let tau = float(0), fishA2 = null;
+    let tau = float(0);
     if (rig2 && !skin) {
       // (A's top bits carry the turning mix, util/gait.js rig2Pack: taken off before the rest is unpacked)
       const a2r = attribute('iAnim2', 'vec4');
       const tq = floor(a2r.z.mul(1 / TURN_Q));
       const a2 = vec4(a2r.x, a2r.y, a2r.z.sub(tq.mul(TURN_Q)), a2r.w);
       if (ts) tau = tq.sub(floor(tq.mul(0.125)).mul(8)).div(7).mul(select(tq.greaterThanEqual(8), float(-1), float(1)));
-      fishA2 = a2;
       const { neck, s0, s1, neckY, len } = rig2;
       const noLeg = leg.lessThan(0.5).select(float(1), float(0));
       const hw = float(1).sub(smoothstep(s0, s1, spine)).mul(noLeg);
@@ -314,7 +321,7 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
     const pose = n3.sub(n4.mul(16)).div(15), calm = n4.div(7);
     // Body wave: a travelling sine along the spine, growing toward the tail (the head keeps `waveHead` of the amplitude).
     // A sideways walker (crab) has no body wave: anim.y is its direction of travel.
-    if (skin) { /* (anim.y is the bone row: the bones carry the turn) */ } else if (ts?.inY) tau = anim.y;    // (a frog: no body wave, anim.y is the turning mix)
+    if (skin || bones) { /* (anim.y is the bone row: the bones carry the turn) */ } else if (ts?.inY) tau = anim.y;    // (a frog: no body wave, anim.y is the turning mix)
     else if (!side) {
       let k = float(wave * 3.14159), profile = spineW.mul(spineW).mul(1 - waveHead).add(waveHead);
       if (swimmer) {
@@ -324,26 +331,9 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
         k = k.add(pose.mul(SWIM_WAVE * 3.14159 - wave * 3.14159));
         profile = profile.add(pose.mul(spineW.mul(spineW.mul(0.65).add(0.35)).sub(profile)));
       }
-      if (und) profile = spineW.mul(spineW.mul(und[2]).add(und[1])).add(und[0]);
       const lagF = flow ? abs(matId.sub(2)).lessThan(0.5).select(legT.mul(flow.lag ?? 1.2), float(0)) : float(0);
       const wv = spineW.mul(k).add(lagF).sub(anim.x).toVar();
       p.x.addAssign(sin(wv).mul(anim.y).mul(profile));
-      if (und) {
-        let ds = anim.y.mul(cos(wv).mul(k).mul(profile).add(sin(wv).mul(spineW.mul(2 * und[2]).add(und[1]))));
-        if (rig2) { const uf = rig2Unpack(fishA2); ds = ds.add(uf.bend.mul(2 * rig2.len).mul(spineW.sub(0.4))).add(uf.tail.mul(4 * rig2.len).mul(max(spineW.sub(0.5).mul(2), float(0)))); }
-        const ang = atan(ds.mul(-1 / (rig2?.len ?? 3))).toVar();
-        if (arc) {
-          // The C of a fast start: the body is laid along an arc about a point 0.38 of its length behind the snout (its centre of mass), head and tail to the
-          // same side, its length kept (pushed sideways instead, as the small bend of a turn is, a C this deep would stretch the body by half).
-          const cb = select(anim.w.greaterThan(0.001).and(anim.w.lessThan(1.999)), anim.w.sub(1).mul(BEND_Q), float(0)).toVar(), zc = rig2.z1 - 0.38 * rig2.len;
-          const u = p.z.sub(zc).toVar(), ph = u.mul(cb).div(rig2.len).toVar(), flat = abs(ph).lessThan(0.002), d = select(flat, float(1), ph);
-          const sx = select(flat, ph.mul(0.5), float(1).sub(cos(ph)).div(d)), sz = select(flat, float(1), sin(ph).div(d)), x0 = p.x.toVar();
-          p.x.assign(u.mul(sx).sub(cb.mul(0.03 * rig2.len)).add(x0.mul(cos(ph))));
-          p.z.assign(u.mul(sz).add(zc).sub(x0.mul(sin(ph))));
-          ang.addAssign(ph);
-        }
-        vSlope.assign(ang);
-      }
     }
     // Legs: diagonal pairs (front left + back right) move together. The foot is up while sin(phase) > 0 and swings forward
     // then, so it is on the ground the other half of the cycle, when it moves back relative to the body at a constant speed
@@ -525,6 +515,17 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
       vSkinN.assign(sv.nrm);
       return qrot(q, sv.pos.mul(iPos.w)).add(iPos.xyz);
     }
+    if (bones) {
+      // (a fin other than the tail trails the body wave by a lag that grows out along it; the tail fin's own lag is in its rays, sim/fishspine.js)
+      if (flow) {
+        const lagF = isFin.and(floor(leg).equal(21).not()).select(legT.mul(flow.lag ?? 1.2), float(0));
+        const wv = spine.mul(wave * 3.14159).sub(anim.x).toVar(), prof = spine.mul(spine.mul(ENVELOPE[2]).add(ENVELOPE[1])).add(ENVELOPE[0]);
+        p.x.addAssign(sin(wv.add(lagF)).sub(sin(wv)).mul(anim.w).mul(prof));
+      }
+      const bv = spineVertex(p, bones);
+      vSlope.assign(bv.ang);
+      return qrot(q, bv.pos.mul(iPos.w)).add(iPos.xyz);
+    }
     return qrot(q, p.mul(iPos.w)).add(iPos.xyz);
   })();
   // A curled body turns its normals with it (about x, by the angle at the vertex), or a rolled isopod is lit as if still flat.
@@ -632,17 +633,17 @@ export class CreatureLOD {
     if (stroke && SKIN.swim && sk.n < (SKIN.on ? sk.skinCap : Math.min(sk.skinCap, SKIN.lowStrokes))) { sk.put(pos, quat, scale, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, c4, st); return; }
     if (d2 < this.near2) {
       if (sk && !stroke && SKIN.on && sk.n < sk.skinCap) { sk.put(pos, quat, scale, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, c4, st); return; }
-      if (this.hi) { this.hi.put(pos, quat, scale, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, c4); return; }
+      if (this.hi) { this.hi.put(pos, quat, scale, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, c4, st); return; }
       this.wants = true;
     }
-    lo.put(pos, quat, scale, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, c4);
+    lo.put(pos, quat, scale, a0, a1, a2, a3, b0, b1, b2, b3, c0, c1, c2, c3, c4, st);
   }
   end() { this._lo?.end(); this.hi?.end(); this.skinned?.end(); }
   get mesh() { return this._lo?.mesh; }
   // a swimming body that is drawn by its stroke (a skeleton with `bind: 'swim'`, and bones allowed): it can be posed as a leap too
   get strokes() { return !!this.skinned?.skinRig?.stroke && SKIN.swim; }
   // Takes the meshes out of the scene without freeing the (shared) geometry; anything still in flight is dropped.
-  remove() { this.removed = true; this._lo?.mesh.removeFromParent(); this.hi?.mesh.removeFromParent(); this.skinned?.mesh.removeFromParent(); this.skinned?.releaseSkin(); }
+  remove() { this.removed = true; this._lo?.bones?.begin(); this.hi?.bones?.begin(); this._lo?.mesh.removeFromParent(); this.hi?.mesh.removeFromParent(); this.skinned?.mesh.removeFromParent(); this.skinned?.releaseSkin(); }
   dispose() { this.removed = true; this._lo?.dispose(); this.hi?.dispose(); this.skinned?.dispose(); }
 }
 

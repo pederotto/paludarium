@@ -24,7 +24,8 @@ import { frogSwimPose, salamanderSwimPose, hopLegs, swimPose, TAU, leapPose, HIN
 import { hopPlan, hopFrame, svlOf } from '../util/hop.js';
 import { swimProfile } from '../util/bodyplan.js';
 import { fishStyle, fishGaitState, fishGaitStep, waveAmp, packFins } from '../util/fishgait.js';
-import { escapeStart, escapeStep, packBend } from '../util/fishstart.js';
+import { escapeStart, escapeStep, startBend } from '../util/fishstart.js';
+import { BEND_N } from '../sim/fishspine.js';
 import { strikeGape } from '../util/lizardgait.js';
 import { FROG_LUNGE, lungePose } from '../util/frogstrike.js';
 
@@ -135,13 +136,13 @@ const state = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0, phase: 0, amp: 0, g
 const fishSwim = (t, x = {}) => {
   const g = fishGaitState(0), st = fishStyle(id), L = bb.max.z - bb.min.z;
   for (let i = 0; i < 300; i++) fishGaitStep(g, st, { u: (x.U ?? 1.5) * L, L, dt: 1 / 60, steady: true });
-  return { phase: t * TAU, amp: waveAmp(g, L), gait: sp.group === 'Fish' ? packFins({ fins: g.fins, finPh: t * TAU }) : 0, bend: x.bend ?? 0, tail: x.tail ?? 0 };
+  return { phase: t * TAU, amp: waveAmp(g, L), gait: sp.group === 'Fish' ? packFins({ fins: g.fins, finPh: t * TAU }) : 0, stroke: x.c != null ? Array.isArray(x.c) ? x.c : new Array(BEND_N).fill(x.c) : null };      // (x.c: the bend of a turn, radians a body length)
 };
 // A fish's fast start as the game steps it (util/fishstart.js), turning 130 degrees: t 0 … 1 is stages 1 and 2 and as long again of the glide.
 const fishStart = (t, x = {}) => {
   const L = bb.max.z - bb.min.z, e = escapeStart({ L, yaw: 0, to: x.to ?? 2.27, room: 60 }), T = (e.T1 + e.T2) * 2; let px = 0, pz = 0;
   for (let i = 0; i < 200 * t; i++) { escapeStep(e, T / 200); px += Math.sin(e.yaw) * e.u * T / 200; pz += Math.cos(e.yaw) * e.u * T / 200; }
-  return { w: packBend(e.c), yaw: e.yaw, x: px, z: pz, gait: packFins({ fins: 0.15, finPh: 0 }) };
+  return { stroke: Array.from({ length: BEND_N }, (_, i) => startBend(e, i / (BEND_N - 1))), yaw: e.yaw, x: px, z: pz, gait: packFins({ fins: 0.15, finPh: 0 }) };
 };
 const POSES = {
   cstart: fishStart,

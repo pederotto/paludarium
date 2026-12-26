@@ -8,7 +8,7 @@
 //     Drag goes with the speed squared, so that is a glide of du/dt = -u^2 / D with D = 14 x 0.8 = 11.2 cm for 3 cm of fish: 3.7 body lengths
 // ESTIMATES (marked `est`): how the 42 ms grow with length, how far it bends, the top speed, who follows whom, how long it stays wary.
 //
-// Pure: numbers in, numbers out. sim/animals.js fishEscape() steps it, render/creatures/instanced.js draws the bend.
+// Pure: numbers in, numbers out. sim/animals.js fishEscape() steps it, sim/fishspine.js lays the backbone along the bend.
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ease = (x) => { const t = clamp(x, 0, 1); return t * t * (3 - 2 * t); };
@@ -53,6 +53,16 @@ export function escapeStep(e, dt) {
   return e;
 }
 
-// The bend as the instance word carries it (anim.w of a fish: 0 = none, else 1 + bend / BEND_Q, always inside 0 … 2).
-export const BEND_Q = 3;
-export const packBend = (c) => (Math.abs(c) < 0.02 ? 0 : 1 + clamp(c / BEND_Q, -0.95, 0.95));
+// The bend along the body, x = 0 at the skull … 1 at the tail base, as radians a body length (sim/fishspine.js poseSpine takes BEND_N of them). In stage 1
+// one whole side pulls at once (measured: the first burst starts at the same time all along the fish, Jayne and Lauder 1996, Amer. Zool. 36, 642-655),
+// the middle bending most; the pull of stage 2 on the other side runs from head to tail, so the tail is still hooked round when the head has straightened.
+// (est: the middle's share, and that the wave of stage 2 takes 0.7 of it to reach the tail)
+const mid = (x) => 0.55 + 0.7 * Math.sin(Math.PI * clamp(0.12 + 0.76 * x, 0, 1));
+export function startBend(e, x) {
+  const B = e.s * e.bend * mid(x) * 1.35, T = e.T1 + e.T2;
+  if (e.t < e.T1) return B * ease(e.t / e.T1);
+  const lag = 0.7 * e.T2 * x, t = e.t - e.T1 - lag;
+  if (t <= 0) return B;
+  if (t < e.T2) return B * (1 - 1.35 * ease(t / e.T2));
+  return -0.35 * B * Math.exp(-(t - e.T2) / (0.6 * T));
+}

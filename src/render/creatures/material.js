@@ -206,6 +206,11 @@ export function creatureMaterial(finish = {}, { map = null, normalMap = null, ro
   // Iridescent film: shift hue with the viewing angle (a cosine palette on n·v).
   const nW = normalize(qrot(attribute('iRot', 'vec4'), n));
   const ndv = abs(dot(nW, toEye));
+  // fishSkin: a painted fish (tools/fish/): the model's third picture says where the skin holds guanine platelets. B is silver: a mirror under
+  // the scales, so the flank takes its colour from the light round the fish; R is structural colour, platelets spaced to mirror one hue, which
+  // slides toward `iriTo` (a tint) as you look along them; G roughness.
+  const S = f.fishSkin && roughnessMap ? texture(roughnessMap, uv()) : null;
+  if (S) color = mix(color, color.mul(mix(vec3(1, 1, 1), vec3(...(f.iriTo ?? [0.7, 1.2, 1.1])), float(1).sub(ndv).mul(1.6).clamp(0, 1))), S.r);
   const film = vec3(sin(ndv.mul(9).add(0.0)), sin(ndv.mul(9).add(2.1)), sin(ndv.mul(9).add(4.2))).mul(0.5).add(0.5);
   color = select(iri, mix(base, film.mul(base.add(0.35)), 0.55), color);
   if (A) color = mix(color, A.col, A.k);
@@ -218,6 +223,8 @@ export function creatureMaterial(finish = {}, { map = null, normalMap = null, ro
   const meniscus = smoothstep(edge.negate(), edge, above).mul(float(1).sub(smoothstep(0.02, edge.add(0.02), above)));
   // Membranes glow a little where the lamp shines through them; the film stripe fluoresces.
   let emis = emissive.add(select(fin, base.mul(0.12), select(glass, base.mul(0.1), select(iri, film.mul(0.22), vec3(0)))));
+  // (platelets throw back nearly all the light of their colour, which a painted surface cannot: a little of it is given back here, by daylight only)
+  if (S) emis = emis.add(wc.mul(1.6).mul(S.r).mul(U.daylight.mul(0.9).add(0.04)).mul(f.iriGlow ?? 0.3));
   emis = emis.add(vec3(0.05, 0.053, 0.056).mul(meniscus).mul(U.daylight.mul(0.85).add(0.15)));
   if (A) emis = emis.add(vec3(1, 1, 0.96).mul(A.glint(nW, toEye)).mul(1.6));
   const skinK = select(is(id, 0), float(1), float(0)).mul(eyeOff);              // plain skin, not the eyes
@@ -252,8 +259,10 @@ export function creatureMaterial(finish = {}, { map = null, normalMap = null, ro
     rough = mix(rough, float(mb.rough), blk); coat = mix(coat, float(mb.coat), blk);
   }
   if (A) { rough = mix(rough, float(0.06), A.k); coat = mix(coat, float(0.8), A.k); coatRough = mix(coatRough, float(0.04), A.k); }
+  let metal = select(iri, float(0.25), float(0));
+  if (S) { rough = mix(S.g, rough, A ? A.k : float(0)); metal = S.b.mul(f.silver ?? 0.7).mul(eyeOff); }
   m.roughnessNode = rough;
-  m.metalnessNode = select(iri, float(0.25), float(0));
+  m.metalnessNode = metal;
   m.clearcoatNode = coat;
   m.clearcoatRoughnessNode = coatRough;
   m.sheenNode = float(f.sheen);

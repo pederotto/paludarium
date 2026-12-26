@@ -72,6 +72,7 @@ for (const f of fs.readdirSync(SRC).filter((f) => f.endsWith('.glb') && !f.start
   const stem = f.replace(/\.glb$/, '');
   const id = ALIAS[stem] ?? stem;
   if (!KNOWN.includes(id)) { console.log(`skip ${f}: no species "${id}" yet (morphs come later)`); continue; }
+  if (manifest[id]?.built && !process.argv.includes('--force')) { console.log(`skip ${f}: ${id} is built by ${manifest[id].built} (--force: use this file instead)`); continue; }
   const cls = SMALL.has(id) ? 'small' : 'hero';
   const budget = BUDGET_ID[id] ?? BUDGET[cls];
   const hiDoc = await io.read(path.join(SRC, f));

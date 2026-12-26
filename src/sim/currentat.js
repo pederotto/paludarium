@@ -57,7 +57,10 @@ export function flowSenses(top) {
     if (!S.occ) return true;
     const dx = cx - x, dz = cz - z, D = Math.hypot(dx, dz);
     let out = !S.occ.solidAt(x, y, z);
-    for (let d = 0.8; d < D; d += 0.8) { const px = x + dx * d / D, pz = z + dz * d / D, hit = S.occ.solidAt(px, S.low ? Math.max(y, S.W.terrain.heightAt(px, pz) + 1) : y, pz); if (!hit) out = true; else if (out) return false; }
+    for (let d = 0.3; d < D; d += d < 2 ? 0.3 : 0.8) {                   // (close by it looks finely: the corner of a cell fits between two steps of 0.8)
+      const px = x + dx * d / D, pz = z + dz * d / D;
+      if (!S.occ.solidAt(px, S.low ? Math.max(y, S.W.terrain.heightAt(px, pz) + 1) : y, pz)) out = true; else if (out) return false;
+    }
     return out;
   };
   S.s = { dt: 0, x: 0, y: 0, z: 0, w: null, want: { x: 0, z: 0 }, probe: S.probe, ok: S.ok, edge: S.edge, clear: S.clear };

@@ -64,6 +64,8 @@
 - Its numbers are measured ones with their source in the file header; a new species gets a `STYLE` row there, guesses marked `est`. `tests/fishgait.test.mjs` holds every species to the Strouhal number, sweep and stride of real fish; `tools/steps/fish-gait.mjs` reads the same from a running tank.
 - An escape is `util/fishstart.js` (C-bend, tail flip, glide), stepped by `Animals.fishEscape`; `scareFish` starts it. When a species is up is its `diel` field (`util/diel.js`), for fish and frogs alike: do not write a second day-night curve.
 - A fish chooses only ways it can swim (`S.clear`, `S.low` in `sim/currentat.js`). After a change to fish steering run `tools/steps/set-fish.mjs` on finished tanks: a tank of bare ground hides the faults that roots bring out (`docs/FISH.md`).
+- **Every fish is drawn on a backbone** (`sim/fishspine.js`; posed on the CPU, one texture row a fish, `render/creatures/fishskel.js`). A new species gets a `PLAN` row, and its `tail` is measured on the mesh.
+- **Fish skin** (owner, 25 Dec 2026: skin, scales and fins were too rough to be real): small fish are built by `node tools/fish/build.mjs [ids]` from `tools/fish/species.mjs`; never edit their GLBs or let the importer overwrite them. A relief map is never made from a picture's edges (pigment is not a dent); silver and structural colour are masks for `finish.fishSkin`; fin membrane is clear. Judge with `tools/steps/fish-look.mjs` in a tank on both graphics paths and `fish-poses.mjs` bent, from above and far. `docs/FISH.md` "Skin, scales and fins".
 - No clear coat under water (`swimFinish`): skin has nearly the water's refractive index, a varnished fish looks like painted plastic.
 
 ## Mouth rule (owner, 6 Oct 2026)

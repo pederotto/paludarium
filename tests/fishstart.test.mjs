@@ -2,7 +2,7 @@
 // thirds within 100 ms (Nadler et al. 2018), then a glide that decays as a tetra's does (0.80 s at 14 cm/s, Calovi et al. 2018).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stages, topSpeed, latency, escapeStart, escapeStep, packBend, BEND_Q, GLIDE_BL } from '../src/util/fishstart.js';
+import { stages, topSpeed, latency, escapeStart, escapeStep, GLIDE_BL } from '../src/util/fishstart.js';
 
 const play = (o, dt = 1 / 240) => { const e = escapeStart(o), r = [{ ...e }]; let way = 0; for (let t = 0; t < 6 && !e.done; t += dt) { escapeStep(e, dt); way += e.u * dt; r.push({ ...e }); } return { e, r, way }; };
 
@@ -43,9 +43,4 @@ test('it leaves no faster than the water ahead of it allows, and never stands st
     assert.ok(way <= room + 1.6 * L, `L ${L}, room ${room}: ${way.toFixed(1)} cm`);
     assert.ok(e.done && Number.isFinite(e.yaw));
   }
-});
-
-test('the bend fits its instance word', () => {
-  assert.equal(packBend(0), 0);
-  for (let c = -2.8; c <= 2.8; c += 0.1) if (Math.abs(c) > 0.03) { const w = packBend(c); assert.ok(w > 0 && w < 2); assert.ok(Math.abs((w - 1) * BEND_Q - c) < 1e-9); }
 });

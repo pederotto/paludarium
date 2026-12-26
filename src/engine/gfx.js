@@ -157,7 +157,7 @@ export class Gfx {
     if (saved) { this.quality = saved.quality; this.adapt = saved.scale; this.auto = saved.auto !== false; if (!p.get('fps') && saved.cap) this.maxFps = Math.min(capMax, saved.cap); this.probation(); }
     if (forced) this.auto = false;
     if (this.auto && PRESETS.indexOf(this.quality) > this.qCeil) this.quality = PRESETS[this.qCeil];   // a profile saved on a faster path
-    this.governor = new Governor({ cap: this.maxFps, capMax, scale: this.adapt, q: Math.max(0, PRESETS.indexOf(this.quality)), qMax: this.qCeil, autoQuality: this.auto, warm: 300 });
+    this.governor = new Governor({ cap: this.maxFps, capMax, scale: this.adapt, q: Math.max(0, PRESETS.indexOf(this.quality)), qMax: this.qCeil, autoQuality: this.auto, warm: 300, probe: true });
     this.resize();
     return this;
   }
@@ -374,6 +374,7 @@ export class Gfx {
   }
 
   render() {
+    if (this.governor?.hold > 0) return;      // the governor looks at how fast frames come with nothing drawn; the last picture stays up
     // The shadow pass is a third of all draws; a shadow one frame (16 ms) old is not something the eye can place.
     // Not for the first 90 frames after a (re)build: pipelines and the shadow map are still being created.
     if (this.shadowEvery > 1 && this._frameNo++ > 90) {

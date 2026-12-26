@@ -19,6 +19,10 @@
 //    0.6 as at 1 while the governor walked down to 0.6. So a step down the scale is a trial: if the next window is not
 //    faster by at least a quarter of the share of pixels it took away, the scale goes back and stays there (`pixelFloor`)
 //    while the preset and the cap do the rest.
+//  * Before it takes anything away it makes sure that drawing is what costs the time (`probe`): it holds the picture for eight
+//    frames. If undrawn frames come as slowly as drawn ones, the browser sets the pace: Chrome on a battery below 20 % gives
+//    every page 30 frames a second, an empty one too. The latency above cannot tell (it is 15 ms and more on a GPU with room to
+//    spare, half of a 33 ms frame), so a laptop on a low battery was walked down to a blocky picture for nothing (25 Dec 2026).
 
 export const PRESETS = ['low', 'balanced', 'high'];   // what Auto may choose between (Ultra is only ever picked by hand)
 
@@ -28,12 +32,13 @@ export const PRESETS = ['low', 'balanced', 'high'];   // what Auto may choose be
 // metrics recorder; a slow Direct3D compile on a Snapdragon laptop is worse). Lowering the preset is always allowed.
 export function autoCeiling(backend, start) { return backend === 'WebGPU' ? PRESETS.length - 1 : Math.max(0, PRESETS.indexOf(start)); }
 const COST = [1, 1.7, 2.6];                           // relative cost of a preset, per pixel
+const HOLD = 8, HOLD_SKIP = 3;                        // frames held for a probe, and how many of them the work already sent may still slow
 
 export class Governor {
   constructor({
     cap = 60, capMax = cap, capMin = 30, scale = 1, q = PRESETS.length - 1, qMax = PRESETS.length - 1, autoQuality = true,
     scaleMin = 0.6, scaleStep = 0.15, upStep = 0.1, window = 90, warm = 180, down = 2, up = 6,
-    holdDown = 4500, holdUp = 12000, badFor = 90000, now = () => performance.now(),
+    holdDown = 4500, holdUp = 12000, badFor = 90000, probe = false, now = () => performance.now(),
   } = {}) {
     Object.assign(this, { capMax, capMin, qMax, autoQuality, scaleMin, scaleStep, upStep, window, warmFrames: warm, needDown: down, needUp: up, holdDown, holdUp, now });
     this.level = { q, scale, cap };
@@ -46,6 +51,10 @@ export class Governor {
     this.bad = null;                // the most expensive level that was too slow, and until when it is not retried
     this.badUntil = 0; this.badFor = badFor; this.badBase = badFor;
     this.lastChange = -Infinity; this.lastUp = -Infinity;
+    this.probe = probe;             // may it hold the picture for a moment? (whoever draws must leave the frame out while hold > 0)
+    this.hold = 0; this.held = [];  // frames still to hold, and how long those held took
+    this.pace = 0; this.paceUntil = 0;   // the browser's own frame time (ms) when it is what bounds the frames, and until when that is believed
+    this.probeAfter = 0;            // no second probe before this
     this.remember(this.level);
   }
 
@@ -58,7 +67,7 @@ export class Governor {
   cost(l) { return COST[l.q] * l.scale * l.scale * (l.cap / 60); }
 
   // Ignore the next `frames` frames (a tank was built, the pipeline was rebuilt, the canvas was resized).
-  warm(frames = this.warmFrames) { this.skip = Math.max(this.skip, frames); this.buf.length = 0; this.cpuBuf.length = 0; this.gpuBuf.length = 0; this.slowRun = 0; this.fastRun = 0; }
+  warm(frames = this.warmFrames) { this.skip = Math.max(this.skip, frames); this.buf.length = 0; this.cpuBuf.length = 0; this.gpuBuf.length = 0; this.slowRun = 0; this.fastRun = 0; this.hold = 0; }
 
   // How long after a frame was submitted the GPU had finished it, in ms (sampled, arrives late).
   gpu(ms) { if (this.skip <= 0 && this.gpuBuf.length < 256) this.gpuBuf.push(ms); }
@@ -69,6 +78,7 @@ export class Governor {
   // Call once for every frame that was drawn, `dt` seconds after the previous one, with the main thread's time for the frame
   // before it (`cpuMs`, optional). Returns the new level when it moves, else null.
   frame(dt, cpuMs) {
+    if (this.hold > 0) return this.probed(dt * 1000);
     if (this.skip > 0) { this.skip--; return null; }
     this.buf.push(dt * 1000);
     if (cpuMs >= 0) this.cpuBuf.push(cpuMs);
@@ -82,16 +92,32 @@ export class Governor {
       const took = 1 - (this.level.scale / t.scale) ** 2;          // the share of the pixels the step took away
       if (1 - med / t.med < took * 0.25) { this.pixelFloor = t.scale; return this.commit({ ...this.level, scale: t.scale }, this.now(), 'no-gain'); }
     }
-    const budget = 1000 / Math.min(this.level.cap, 60);   // no display shows more than 60 of them to this game's measure
+    const now = this.now();
+    if (this.pace && (now > this.paceUntil || med < this.pace * 0.8)) this.pace = 0;     // (plugged in again, or time to look again)
+    const budget = Math.max(1000 / Math.min(this.level.cap, 60), this.pace);   // no display shows more than 60 of them to this game's measure
     const slow = med > budget * 1.3;
     this.why = !slow ? null : gpu === null || gpu >= med * 0.5 ? 'gpu' : cpu !== null && cpu >= med * 0.6 ? 'cpu' : 'paced';
+    if (this.pace && !slow) this.why = 'paced';                      // (at the browser's pace the frames say nothing about room to go up either)
     if (this.why === 'paced') { this.slowRun = 0; this.fastRun = 0; return null; }
     if (slow) { this.slowRun++; this.fastRun = 0; }
     else if (med < budget * 1.1 && p90 < budget * 1.8) { this.fastRun++; this.slowRun = 0; }
     else { this.slowRun = 0; this.fastRun = 0; }
-    const now = this.now();
+    if (this.slowRun >= this.needDown && now - this.lastChange >= this.holdDown && this.why === 'gpu' && this.probe && !this.pace && now >= this.probeAfter) {
+      this.hold = HOLD; this.held.length = 0; return null;
+    }
     if (this.slowRun >= this.needDown && now - this.lastChange >= this.holdDown) return this.why === 'cpu' ? this.capDown(now) : this.stepDown(now);
     if (this.fastRun >= this.needUp && now - this.lastChange >= this.holdUp) return this.stepUp(now);
+    return null;
+  }
+
+  // A held frame came in. After the last one: as slow as the drawn ones = the browser's pace, leave the picture alone; faster = drawing is what costs, go down.
+  probed(ms) {
+    this.held.push(ms);
+    if (--this.hold > 0) return null;
+    const now = this.now(), m = median(this.held.slice(HOLD_SKIP));
+    this.probeAfter = now + 120000;
+    if (m < this._med * 0.85) return this.stepDown(now);
+    this.pace = m; this.paceUntil = now + 300000; this.why = 'paced'; this.slowRun = 0;
     return null;
   }
 

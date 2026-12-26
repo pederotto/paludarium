@@ -116,7 +116,7 @@ game-ready, clean topology, no base, no background."*
 - Springtail: "Collembola springtail top three-quarter macro, cream-white elongated body, short antennae, folded spring under the abdomen."
 - Fly: "Drosophila melanogaster fruit fly macro, red compound eyes, tan thorax, striped abdomen, six legs, wings folded over the back."
 
-### 17+. Fish (lowest priority; the procedural fish are acceptable)
+### 17+. Fish (the small ones are built by `tools/fish/` since 25 Dec 2026, `docs/FISH.md`; a good model still beats them)
 Straight body, fins relaxed, **side view** reference works best. Files: `neon.glb` (0.032 m), `cardinal.glb` (0.04), `ember.glb` (0.02),
 `guppy_male.glb` (0.03, large colourful tail), `guppy_female.glb` (0.05), `cory.glb` (0.055), `oto.glb` (0.035), `betta.glb` (0.06 body, long fins).
 Ask for a "translucent fins with fine rays" and, for the neon tetra, "an iridescent electric-blue stripe along the flank and red rear half".
