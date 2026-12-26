@@ -11,14 +11,12 @@
 
 import * as THREE from 'three/webgpu';
 import { texture3D, float } from 'three/tsl';
-import { perlinVolume, toHalf } from '../util/noise.js';
+import { noiseField, toHalf, NOISE_SIZE as SIZE, NOISE_CELLS as CELLS } from '../util/noise.js';
 
-const SIZE = 64, CELLS = 8;
 let tex = null;
 
 function bake() {
-  const f = new Float32Array(SIZE * SIZE * SIZE);
-  for (const _ of perlinVolume(f, SIZE, CELLS, 7)) { /* all at once: about 30 ms */ }
+  const f = noiseField();
   const h = new Uint16Array(f.length);
   for (let i = 0; i < f.length; i++) h[i] = toHalf(f[i]);
   const t = new THREE.Data3DTexture(h, SIZE, SIZE, SIZE);

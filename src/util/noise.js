@@ -101,6 +101,20 @@ export function* perlinVolume(out, size, cells, seed = 1) {
   }
 }
 
+// The noise the materials read (render/noise3.js: 64^3, 8 lattice cells, seed 7), for code that has to know what a shader shows at a point.
+export const NOISE_SIZE = 64, NOISE_CELLS = 8;
+let field = null;
+export function noiseField() {
+  if (!field) { field = new Float32Array(NOISE_SIZE ** 3); for (const _ of perlinVolume(field, NOISE_SIZE, NOISE_CELLS, 7)) { /* all at once: about 30 ms */ } }
+  return field;
+}
+export function noiseAt(x, y, z) {
+  const f = noiseField(), n = NOISE_SIZE, m = n - 1, k = n / NOISE_CELLS, u = x * k - 0.5, v = y * k - 0.5, w = z * k - 0.5;       // (texel centres, as the texture unit reads them)
+  const i = Math.floor(u), j = Math.floor(v), l = Math.floor(w), a = u - i, b = v - j, c = w - l, at = (p, q, r) => f[(((l + r) & m) * n + ((j + q) & m)) * n + ((i + p) & m)];
+  const row = (q, r) => at(0, q, r) * (1 - a) + at(1, q, r) * a, slab = (r) => row(0, r) * (1 - b) + row(1, r) * b;
+  return slab(0) * (1 - c) + slab(1) * c;
+}
+
 // float -> IEEE half float bits (for textures: WebGPU can filter 16-bit floats everywhere).
 const f32 = new Float32Array(1), u32 = new Uint32Array(f32.buffer);
 export function toHalf(v) {

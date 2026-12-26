@@ -20,6 +20,7 @@ import { U } from '../render/uniforms.js';
 import { Lens } from '../render/lens.js';
 import { updateAirflow } from '../render/airflow.js';
 import { Plumbing } from '../render/plumbing.js';
+import { MossView } from '../render/moss.js';
 import { Jets } from '../render/jet.js';
 import { GlassMirror } from '../render/glassmirror.js';
 import { SoilSide } from '../render/soilside.js';
@@ -155,6 +156,8 @@ export class Game {
     world.plumbing.hidden = () => this.gfx.photo || S.kids.value;
     // Spray and bubbles where water leaves a nozzle or lands in a pool (render/jet.js).
     world.jets = new Jets(this.worldRoot, world);
+    // Leafy moss shoots near the lens (render/moss.js).
+    world.mossView = new MossView(this.worldRoot, world);
     // The build below the ground, seen through the glass (render/soilside.js).
     world.soilSide = new SoilSide(this.worldRoot, world);
     // The side glass mirroring the inside of a full tank (render/glassmirror.js): one more screen copy, so High and Ultra only.
@@ -280,6 +283,7 @@ export class Game {
       this.stage.setDaylight(light, E.lampWarmth, E.moonlight);
     }
     this.rig.update(dt);
+    this.world?.mossView?.update(this.camera);
     // In play, a camera above the tank looks in from the top: the lid and the LED bar would fill the view (the light stays).
     this.stage?.setOverhead(this.room === false && this.camera.position.y > TANK.h + 1);
     // The governor looks at the frames before this one is drawn, so a change of resolution is drawn in the same frame and the

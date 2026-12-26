@@ -8,6 +8,7 @@ import { Water } from '../render/water.js';
 import { GROUND_SETS } from '../content/ground.js';
 import { Plants, PLANTS } from './plants.js';
 import { Animals, SPECIES } from './animals.js';
+import { Moss } from './moss.js';
 import { Decor } from './decor.js';
 import { Env, Sim } from './sim.js';
 import { Climate } from './climate.js';
@@ -27,6 +28,7 @@ export class World {
     this.wall = new Wall(scene);
     this.water = new Water(scene, this);
     this.decor = new Decor(scene, this);
+    this.moss = new Moss(this);
     this.plants = new Plants(scene);
     this.animals = new Animals(scene, this);
     this.equipment = new Equipment(this);

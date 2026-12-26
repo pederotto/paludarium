@@ -71,9 +71,16 @@ const GROUND = [
   { tint: [0.8, 0.8, 0.8], scale: 1 / 6, relief: 0.045 },    // sand, grains at true size
   { tint: [0.95, 0.95, 0.95], scale: 1 / 11, relief: 0.2 },  // gravel
   { tint: [0.95, 0.95, 0.92], scale: 1 / 22, relief: 0.1 },  // rock
-  { tint: [0.6, 0.82, 0.48], scale: 1 / 9, relief: 0 },      // moss (its own relief below)
+  { tint: [1, 1, 1], scale: 1 / 5, relief: 0.4 },            // moss: star-shaped shoots at true size, on cushions
   { tint: [0.85, 0.85, 0.85], scale: 1 / 26, relief: 0.1 },  // dark stone
 ];
+// A moss carpet is never one green: deep in the shade, yellower where it grows fast, bronze where it has been dry.
+const mossTone = (c, slow) => c.mul(mix(mix(vec3(0.82, 0.84, 0.66), vec3(1.1, 1.04, 0.82), smoothstep(-0.45, 0.45, slow)), vec3(1.25, 0.82, 0.75), smoothstep(0.35, 0.75, slow).mul(0.6)));
+// The domes it grows in, 0 the crease between two … 1 the top: the lumps of a noise, its lattice warped by the slow one. sim/moss.js domeAt is the same sum on the CPU.
+const mossDome = (cn) => cn.mul(0.5).add(0.5).mul(smoothstep(0.0, 0.14, abs(cn)).mul(0.3).add(0.7));
+const domeNoise = (pw, slow) => noise3(pw.mul(0.42).add(vec3(slow, slow.mul(-0.7), slow.mul(0.9)).mul(2.2)));
+// The same moss on wood and stone.
+export const mossOn = (pw, bf) => { const slow = noise3(pw.mul(0.06)); return mossTone(triplanar(TEX.ground[4], 1 / 5, pw, bf), slow).mul(mossDome(domeNoise(pw, slow)).mul(0.9).add(0.42)); };
 const PARITY = [1, -1, 0.6, -0.8, 1, -0.6];     // which way the slow lumps push each ground at a border
 
 // Triplanar sample: project along x, y and z and blend by the normal, so
@@ -102,7 +109,7 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
   // The cushions are the lumps of a noise, shaded a little darker along its zero lines (the crevices between them), its
   // lattice warped by the slow noise so its 19 cm period does not show.
   const slow = noise3(pw.mul(0.06));
-  const cn = noise3(pw.mul(0.42).add(vec3(slow, slow.mul(-0.7), slow.mul(0.9)).mul(2.2)));
+  const cn = domeNoise(pw, slow);
   // The weights here, looked up a few millimetres to the side by the same two noises: borders wander instead of following the grid.
   const place = uniform(weights.place), wander = vec2(cn, noise3(pw.mul(0.9).add(5.3))).mul(0.55);
   const wuv = (perVertexWater ? pw.xz : pw.xy).add(wander).sub(place.xy).mul(place.zw);
@@ -118,15 +125,15 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
       for (const [ax, w] of [['yz', side.x], ['zx', side.y], ['xy', side.z]]) If(w.greaterThan(0), () => { c.addAssign(texture(tex, pw[ax].mul(s)).grad(px[ax].mul(s), py[ax].mul(s)).mul(w)); });
       return c;
     };
-    const cushion = perVertexWater ? cn.mul(0.5).add(0.5).mul(smoothstep(0.0, 0.14, abs(cn)).mul(0.3).add(0.7)).toVar() : null;
+    const cushion = mossDome(cn).toVar();
     const colors = [], heights = [];
     GROUND.forEach((g, k) => {
-      const c = vec3(0).toVar(), h = float(0.5).toVar(), floorMoss = perVertexWater && k === 4;
+      const c = vec3(0).toVar(), h = float(0.5).toVar(), isMoss = k === 4;
       const here = (perVertexWater && k === 0 ? ws[0].add(ws[4]) : ws[k]).greaterThan(0.004);
-      if (!floorMoss) If(here, () => {
+      if (!isMoss) If(here, () => {
         const r = read(TEX.ground[k], g.scale);
         c.assign(r.rgb.mul(vec3(...g.tint)));
-        h.assign(k === 4 ? 0.6 : clamp(r.a.sub(0.25).div(0.75), 0, 1));
+        h.assign(clamp(r.a.sub(0.25).div(0.75), 0, 1));
         if (perVertexWater && k === 0) {
           const s = g.scale * 0.71, turn = (v) => v.xz.mul(0.8).add(v.mul(vec3(1, 0, -1)).zx.mul(0.6)).mul(s);   // turned 37 degrees
           const turned = texture(TEX.ground[0], turn(pw).add(0.37)).grad(turn(px), turn(py)).rgb.mul(vec3(...g.tint));
@@ -139,13 +146,11 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
         if (k === 5) c.assign(pow(c, vec3(1.45)).mul(1.35));
       });
       else If(here, () => {
-        // Fine fuzz: the grass photo at 2 cm, and tufts of a few millimetres (a fine noise on the same warped lattice).
-        const fuzz = mix(float(1), dot(read(TEX.ground[4], 1 / 2.2).rgb, vec3(0.3, 0.59, 0.11)).div(0.12), 0.75);
-        const tuft = noise3(pw.mul(1.9).add(vec3(slow.mul(3.1), cn.mul(0.6), slow.mul(-2.3)))).mul(0.5).add(0.5).toVar();
-        const hue = mix(mix(vec3(0.03, 0.08, 0.014), vec3(0.085, 0.165, 0.028), smoothstep(-0.45, 0.45, slow)), vec3(0.09, 0.08, 0.034), smoothstep(0.35, 0.75, slow).mul(0.55));
-        const moss = hue.mul(cushion.mul(0.65).add(0.45)).mul(tuft.mul(0.6).add(0.7)).mul(fuzz);
-        h.assign(cushion.mul(0.8).add(tuft.mul(0.2)));
-        c.assign(mix(colors[0].mul(0.75), moss, smoothstep(-0.05, 0.2, cushion.mul(0.5).add(slow).add(0.35))));
+        const r = read(TEX.ground[4], g.scale), up = clamp(r.a.sub(0.25).div(0.75), 0, 1);
+        const m = mossTone(r.rgb, slow).mul(cushion.mul(0.9).add(0.42));
+        h.assign(cushion.mul(0.75).add(up.mul(0.25)));
+        // (thin moss lets the soil through between its cushions)
+        c.assign(perVertexWater ? mix(colors[0].mul(0.75), m, smoothstep(-0.05, 0.2, cushion.mul(0.5).add(slow).add(0.35))) : m);
       });
       colors.push(c); heights.push(h);
     });
@@ -156,7 +161,7 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
     const best = score.reduce((a, b) => max(a, b)).sub(0.16).toVar();
     const share = score.map((q, k) => max(q.sub(best), 0).mul(near[k]).toVar()), sum = share.reduce((a, b) => a.add(b)).add(1e-4).toVar();
     let col = vec3(0), high = float(0);
-    GROUND.forEach((g, k) => { const f = share[k].div(sum); col = col.add(colors[k].mul(f)); high = high.add(heights[k].mul(f).mul(perVertexWater && k === 4 ? 0.4 : g.relief)); });
+    GROUND.forEach((g, k) => { const f = share[k].div(sum); col = col.add(colors[k].mul(f)); high = high.add(heights[k].mul(f).mul(g.relief)); });
     // (Relief finer than two pixels is a flicker of stripes, not a shape: it fades out as a pixel grows from a third of a millimetre to one.)
     return vec4(col, high.mul(smoothstep(0.1, 0.035, max(px.length(), py.length()))));
   })().toVar();
@@ -257,7 +262,7 @@ export function mouldMix(base, pw) {
 // Photoscanned hardscape (Poly Haven): keeps the scan's own textures and grows
 // moss on the faces that point up (more with the `moss` amount), the way moss
 // covers the tops of stones in a humid tank.
-export function hardscapeMaterial(src, { moss = 0.6, mossScale = 1 / 9, tint = null } = {}) {
+export function hardscapeMaterial(src, { moss = 0.6, tint = null } = {}) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   m.shadowSide = THREE.BackSide;
   const pw = positionWorld;
@@ -273,7 +278,7 @@ export function hardscapeMaterial(src, { moss = 0.6, mossScale = 1 / 9, tint = n
     const n = noise3(pw.mul(0.25)).mul(0.5).add(noise3(pw.mul(0.9)).mul(0.25));
     const aboveWater = smoothstep(0.0, 1.5, pw.y.sub(U.waterLevel));
     const cover = smoothstep(0.75 - moss * 0.6, 0.95 - moss * 0.5, up.add(n).sub(float(1).sub(U.rockMoss).mul(0.9))).mul(aboveWater);
-    const mossCol = triplanar(TEX.ground[4], mossScale, pw, blendWeights()).mul(vec3(0.55, 0.8, 0.42));
+    const mossCol = mossOn(pw, blendWeights());
     base = mix(base, mossCol, cover);
   }
   const film = smoothstep(0.2, -0.5, pw.y.sub(U.waterLevel)).mul(U.algaeFilm).mul(noise3(pw.mul(0.5)).mul(0.4).add(0.6));

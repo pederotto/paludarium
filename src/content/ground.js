@@ -1,13 +1,13 @@
 // Ground palettes: which texture each terrain slot wears in a tank of a given climate (the bottom of the tank, the stone of its
 // background). The terrain material (render/shaders.js substrateMaterial) blends six slots by per-vertex weights; a palette swaps the
-// pictures behind five of them (slot 4, the moss, is built in the shader). The pictures live in public/assets/ground/ and are made by
+// pictures behind five of them (slot 4, the moss, is the same everywhere). The pictures live in public/assets/ground/ and are made by
 // tools/ground/build.mjs: sands grain by grain, the rest from the real photographs (Poly Haven, SeedThree), with the height in the alpha channel.
 // All 512 px and tileable, so a swap never changes a texture's size. A tank has one palette (`World.groundSet`, saved with it).
 export const SLOTS = ['soil', 'sand', 'gravel', 'rock', 'moss', 'stone'];
 
 export const GROUND_SETS = {
   // Forest soil, brown river sand, grey gravel, mossy rock, lichen stone.
-  forest: { soil: 'g_soil_forest.webp', sand: 'g_sand_river.webp', gravel: 'g_gravel_grey.webp', rock: 'g_rock_mossy.webp', moss: 'moss.jpg', stone: 'g_stone_lichen.webp' },
+  forest: { soil: 'g_soil_forest.webp', sand: 'g_sand_river.webp', gravel: 'g_gravel_grey.webp', rock: 'g_rock_mossy.webp', moss: 'g_moss_cushion.webp', stone: 'g_stone_lichen.webp' },
   // Cool temperate woods and ponds (beech, oak, paddy margins): the forest floor, brown river sand under the water.
   temperate: {},
   // Wet tropical forest floor: red-brown clay under the litter.

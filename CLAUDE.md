@@ -49,6 +49,7 @@
 - **The colour of water is what is dissolved in it** (`util/wateroptics.js`, measured absorption; `tests/wateroptics.test.mjs`): no separate knob for fish or plants under water. Peat water and wood give the tannin.
 - The lamp's shadow, falloff, caustics and bounce are in `render/lamp.js`; exposure and grading in `engine/gfx.js` `GRADE` with neutral tone mapping. Judge a change on blackwater, choco and highland, on both graphics paths.
 - In a material, put a texture read that most pixels do not need in a branch, with `.grad`.
+- **Moss is one kind everywhere: cushion moss** (owner, 26 Dec 2026; a feather moss read as "mini fennels"): short, dense, star-shaped shoots, in the colour of the moss on the scanned rocks. The mat is `mossOn` (`render/shaders.js`), the shoots near the lens `render/moss.js`, where they stand `sim/moss.js`: the three share one noise, one tone and one dome, change them together.
 
 ## Movement rule (owner, 6 Oct 2026)
 - **No frog movement without a body movement.** A frog moves itself (position, heading, pitch, speed) only while a named body movement is playing, and that movement (1) poses the skeleton (bone rotations through the pose code: `strokeAngles`/`poseStroke`, `leapPose`, the step and climb gaits), (2) activates the muscles that make it (the belly states the muscle layer writes for that pose), and (3) produces its own root motion: thrust from the legs' drive, yaw from the legs' asymmetry plus the torso twist and the hands, never from the sim writing a heading or a position.

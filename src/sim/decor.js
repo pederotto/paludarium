@@ -9,7 +9,7 @@
 //    https://github.com/SkyeShark/SeedThree): a welded icosahedron displaced
 //    by low-frequency waves, here stretched upwards, tapered and cut with
 //    horizontal strata.
-//  - Moss tufts, scattered wherever moss grows.
+//  - Moss: which faces of a piece grow it (`mossRule`; sim/moss.js stands the shoots there).
 //  - Generated scans (Meshy, 2026-10-08, from the owner's prompts): desert mesas, rock pillars and an arch, limestone slabs, stone
 //    scatter, a mossy rock mass, fallen and hollow logs, sculpted driftwood, a log pile and a dead branch. They are `lazy` (below).
 //
@@ -26,9 +26,9 @@ import { float, vec2, vec3, vec4, normalView, normalize, cameraViewMatrix, posit
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { TEX, modelParts, loadBinary, setGroundSet, fetchModels } from '../render/assets.js';
-import { plantMaterial, hardscapeMaterial, mouldMix, wet, triplanar, blendWeights, noise3 } from '../render/shaders.js';
+import { hardscapeMaterial, mossOn, mouldMix, wet, triplanar, blendWeights, noise3 } from '../render/shaders.js';
 import { U } from '../render/uniforms.js';
-import { MAT, NMAT, TANK } from './tank.js';
+import { TANK } from './tank.js';
 import { rng, clamp, hash3 } from '../util/math.js';
 import { TINTS, PROC, rollLook, hullPoints, transformedBox, boxShift, nearestWall, faceQuat, faceOrigin, FACE_EMBED, SLOPE_NORMAL_Y, restLift, lieLift, plantLift, groundNormal } from './placement.js';
 import { rand } from '../util/rng.js';
@@ -337,7 +337,7 @@ function spireMaterial(tint = null) {
   const n = noise3(pw.mul(0.3)).mul(0.4).add(noise3(pw.mul(1.1)).mul(0.2));
   const aboveWater = smoothstep(0.0, 1.5, pw.y.sub(U.waterLevel));
   const cover = smoothstep(0.45, 0.8, up.add(n).sub(float(1).sub(U.rockMoss).mul(0.9))).mul(aboveWater);
-  const mossCol = triplanar(TEX.ground[4], 1 / 8, pw, bf).mul(vec3(0.55, 0.8, 0.42));
+  const mossCol = mossOn(pw, bf);
   const tinted = tint ? stone.mul(vec3(tint[0], tint[1], tint[2])) : stone;
   const [color, emissive] = wet(mouldMix(mix(tinted, mossCol, cover), pw), pw);
   m.colorNode = color;
@@ -379,7 +379,7 @@ export function barkMaterial(along, tint = null, moss = 0.3) {
     .add(patches.mul(0.35)).add(moss * 0.5)
     .sub(float(1).sub(U.rockMoss).mul(0.9));
   const cover = smoothstep(0.85, 1.15, want).mul(smoothstep(0, 1, above));
-  const mossCol = texture(TEX.ground[4], buv.mul(1.6)).rgb.mul(vec3(0.5, 0.74, 0.38));
+  const mossCol = mossOn(pw, blendWeights());
   base = mix(base, mossCol, cover);
   const film = float(1).sub(smoothstep(-0.5, 0.2, above)).mul(U.algaeFilm).mul(patches.mul(0.4).add(0.6));
   base = mix(base, U.algaeColor, film.clamp(0, 0.7));
@@ -425,7 +425,7 @@ function rootsMaterial(src, moss, tint) {
   const n = noise3(pw.mul(0.25)).mul(0.5).add(noise3(pw.mul(0.9)).mul(0.25));
   const aboveWater = smoothstep(0.0, 1.5, pw.y.sub(U.waterLevel));
   const cover = smoothstep(0.75 - moss * 0.6, 0.95 - moss * 0.5, normalWorld.y.add(n).add(float(1).sub(bark.a).mul(k).mul(0.25)).sub(float(1).sub(U.rockMoss).mul(0.9))).mul(aboveWater);
-  base = mix(base, triplanar(TEX.ground[4], 1 / 9, pw, blendWeights()).mul(vec3(0.55, 0.8, 0.42)), cover);
+  base = mix(base, mossOn(pw, blendWeights()), cover);
   const film = smoothstep(0.2, -0.5, pw.y.sub(U.waterLevel)).mul(U.algaeFilm).mul(noise3(pw.mul(0.5)).mul(0.4).add(0.6));
   base = mix(base, U.algaeColor, film.clamp(0, 0.7));
   const [color, emissive] = wet(mouldMix(base, pw), pw);
@@ -560,22 +560,14 @@ export class Decor {
     scene.add(this.group);
     this.ray = new THREE.Raycaster();
     this.ray.firstHitOnly = true;
+  }
 
-    // Moss tufts (SeedThree grass tuft card, tinted mossy).
-    const tuftGeo = new THREE.PlaneGeometry(1, 1, 1, 2);
-    tuftGeo.translate(0, 0.5, 0);
-    const g2 = tuftGeo.clone().rotateY(Math.PI / 2);
-    const tg = mergeVertices(mergeGeos([tuftGeo, g2]));
-    const n = tg.attributes.position.count;
-    const sway = new Float32Array(n), col = new Float32Array(n * 3).fill(1);
-    for (let i = 0; i < n; i++) sway[i] = tg.attributes.position.getY(i);
-    tg.setAttribute('sway', new THREE.BufferAttribute(sway, 1));
-    tg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    this.tuftCap = 9000;     // moss is as dense per square centimetre in a show tank as in the standard one (scatterMoss)
-    this.tufts = new THREE.InstancedMesh(tg, plantMaterial({ amp: 0.08, underwaterAmp: 0.3, map: TEX.cards.grassTuft }), this.tuftCap);
-    this.tufts.count = 0; this.tufts.frustumCulled = false; this.tufts.receiveShadow = true;
-    this.tufts.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(this.tuftCap * 3), 3);
-    scene.add(this.tufts);
+  // Where a piece's material shows moss (sim/moss.js stands shoots there): the upward face plus noise at two frequencies, between lo and hi.
+  mossRule(p) {
+    const k = PIECES[p.type].moss; if (!k) return null;
+    // (barkMaterial: thickest in the wet band over the waterline; its furrows and patches come from the bark's picture, here at their mean)
+    if (p.mesh.material.userData.barkUV?.along) return { lo: 0.85, hi: 1.15, bark: 0.375 + k * 0.5 };
+    return p.type === 'spire' ? { lo: 0.45, hi: 0.8, noise: [0.3, 0.4, 1.1, 0.2] } : { lo: 0.75 - k * 0.6, hi: 0.95 - k * 0.5, noise: [0.25, 0.5, 0.9, 0.25] };
   }
 
   // Material of a part in a tint (cached: each tint is its own shader).
@@ -1202,54 +1194,9 @@ export class Decor {
 
   get meshes() { return this.group.children; }
 
-  // --- Moss tufts --------------------------------------------------------
-  scatterMoss() {
-    const W = this.world;
-    const r = rng(99);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    const c = new THREE.Color();
-    const up = new THREE.Vector3(0, 1, 0);
-    let k = 0;
-    const put = (pos, normal, size) => {
-      if (k >= this.tuftCap) return;
-      q.setFromUnitVectors(up, normal);
-      q.multiply(new THREE.Quaternion().setFromAxisAngle(up, r() * 6.28));
-      m.compose(pos, q, s.set(size * (0.8 + r() * 0.5), size * (0.5 + r() * 0.4), size));
-      this.tufts.setMatrixAt(k, m);
-      c.setRGB(0.55 + r() * 0.15, 0.7 + r() * 0.2, 0.35 + r() * 0.1);
-      this.tufts.setColorAt(k, c);
-      k++;
-    };
-    // Tufts per square centimetre, not per grid cell: a big tank's grid is coarser (tank.js cellsPerCm), so each of its cells
-    // has a better chance of a tuft, and a small tank's finer cells a smaller one; moss is as dense in any tank as in the
-    // standard tank's 0.75 cm cells (rounded, so the standard tank's tufts stay exactly where they were).
-    const perCell = (f) => Math.round((f.da * f.db) / 0.5625 * 100) / 100;
-    const tf = W.terrain.field, kt = perCell(tf);
-    for (let j = 0; j <= tf.ny; j++) for (let i = 0; i <= tf.nx; i++) {
-      const n = tf.idx(i, j);
-      if (tf.stamped[n]) continue;
-      const w = tf.mat[n * NMAT + MAT.moss];
-      if (w < 0.45 || r() > (w - 0.35) * 0.6 * kt) continue;
-      const [x, z] = tf.toWorld(i + (r() - 0.5), j + (r() - 0.5));
-      const y = W.terrain.heightAt(x, z);
-      if (W.water.surfaceAt(x, z, 0.4) > y + 0.5) continue;
-      put(p.set(x, y - 0.1, z), W.terrain.normalAt(x, z).lerp(up, 0.5).normalize(), (1.2 + r() * 1.1) * Math.min(1, w + 0.2));
-    }
-    const wf = W.wall.field, kw = perCell(wf);
-    for (let j = 0; j <= wf.ny; j++) for (let i = 0; i <= wf.nx; i++) {
-      const n = wf.idx(i, j);
-      const w = wf.mat[n * NMAT + MAT.moss];
-      if (w < 0.45 || r() > (w - 0.35) * 0.5 * kw) continue;
-      const [x, y] = wf.toWorld(i + (r() - 0.5), j + (r() - 0.5));
-      if (y < W.water.level || y < W.terrain.heightAt(x, W.wall.zAt(x, y) + 0.5) - 0.3) continue;
-      const [gx, gy] = wf.gradient(x, y);
-      const nrm = new THREE.Vector3(-gx, -gy, 1).normalize().lerp(up, 0.35).normalize();
-      put(p.set(x, y, W.wall.zAt(x, y) - 0.1), nrm, (1.2 + r() * 1.0) * Math.min(1, w + 0.2));
-    }
-    this.tufts.count = k;
-    this.tufts.instanceMatrix.needsUpdate = true;
-    this.tufts.instanceColor.needsUpdate = true;
-  }
+  // --- Moss --------------------------------------------------------------
+  // After any change of ground, water, pieces or upkeep: sim/moss.js works out anew where the shoots stand, a little each frame.
+  scatterMoss() { this.world.moss.scatter(this.world.env.rockMoss); }
 
   serialize() {
     const f = (v) => +v.toFixed(4);

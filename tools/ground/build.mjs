@@ -88,8 +88,37 @@ async function photo({ from, mean, contrast = 1, hue, warm = 0 }) {
   return buf;
 }
 
+// Cushion moss (Leucobryum and its like: the kind on the scanned rocks and in keepers' tanks), leaf by leaf, seen from above: a 5 cm tile of upright
+// shoots packed side by side, each a star of narrow leaves 2 to 3 mm long (field guides: 2 to 4 mm in the small species), its young heart pale, the
+// gaps between shoots dark. About 20 shoots a cm2 (an estimate). A first try as a feather moss, flat fronds with leaves in two rows, read as fennel.
+const MOSS = { g_moss_cushion: { cell: 21, leaf: [19, 28], low: hex(0x1f2b10), mid: hex(0x55692a), top: hex(0xa3ab5a), old: hex(0x6e6a34), seed: 91 } };
+function moss({ cell, leaf, low, mid, top, old, seed }) {
+  const buf = new Float32Array(N * N * 4), mix = (a, b, t) => a.map((v, q) => v + (b[q] - v) * t); for (let i = 0; i < N * N; i++) { for (let c = 0; c < 3; c++) buf[i * 4 + c] = low[c] * 0.45; buf[i * 4 + 3] = 0; }
+  const put = (x, y, h, c) => { const o = ((((y % N) + N) % N) * N + (((x % N) + N) % N)) * 4; if (h <= buf[o + 3]) return; buf[o] = c[0]; buf[o + 1] = c[1]; buf[o + 2] = c[2]; buf[o + 3] = h; };
+  // a leaf from the shoot's heart outward: widest a third of the way, hollow like a gutter (one edge lit, the other shaded), falling away toward its tip
+  const blade = (x, y, a, len, wide, z, fall, col, bright) => {
+    const ca = Math.cos(a), sa = Math.sin(a), R = Math.ceil(len + 2);
+    for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
+      const u = (i * ca + j * sa) / len, v = -i * sa + j * ca; if (u < 0 || u > 1) continue;
+      const w = wide * (u < 0.35 ? 0.7 + 0.3 * u / 0.35 : ((1 - u) / 0.65) ** 0.75) + 0.2; if (Math.abs(v) > w) continue;
+      const side = v / w * (sa * 0.6 - ca * 0.75), k = bright * (1 + 0.26 * side) * (0.82 + 0.3 * sm(0, 0.5, Math.abs(v) / w)) * (1.08 - 0.34 * u);
+      put(Math.round(x + i), Math.round(y + j), z - fall * u * u, col.map((q) => q * k));
+    }
+  };
+  const per = Math.round(N / cell), step = N / per, list = []; for (let j = 0; j < per; j++) for (let i = 0; i < per; i++) list.push([i, j]);
+  for (const [i, j] of list) {
+    const r = (k) => hash(i, j, seed + k), x = (i + (j % 2) * 0.5 + 0.7 * r(1)) * step, y = (j + 0.7 * r(2)) * step, z = 0.45 + 0.4 * r(3), L = leaf[0] + (leaf[1] - leaf[0]) * r(4), turn = r(5) * 6.283, tone = 0.72 + 0.5 * r(6), aged = r(7) < 0.025, lx = (r(8) - 0.5) * 0.5, ly = (r(9) - 0.5) * 0.5;
+    // three whorls: the lowest spread wide and dark, the heart short, upright and pale
+    for (const [n, len, lift, fall, t, from] of [[9, 1, 0, 0.3, 0.25, 0], [8, 0.74, 0.07, 0.2, 0.62, 0.4], [6, 0.42, 0.13, 0.1, 1, 0.2]]) for (let k = 0; k < n; k++) {
+      const a = turn + from + (k + 0.35 * hash(i * 64 + k, j, seed + 11)) * 6.283 / n, l = L * len * (0.85 + 0.3 * hash(i * 64 + k, j, seed + 12)) * (1 + lx * Math.cos(a) + ly * Math.sin(a)), c = aged ? old : t < 0.5 ? mix(low, mid, 0.35 + t * 1.3) : mix(mid, top, (t - 0.5) * 1.2);
+      blade(x, y, a, l, L * 0.105, z + lift, fall, c, tone * (0.5 + 0.55 * t));
+    }
+  }
+  return buf;
+}
+
 const want = process.argv.slice(2).filter((a) => !a.startsWith('--')), sheet = process.argv.find((a) => a.startsWith('--sheet='))?.slice(8), tiles = [];
-const jobs = [...Object.entries(SAND).map(([n, s]) => [n, () => sand(s)]), ...Object.entries(PHOTO).map(([n, p]) => [n, () => photo(p)])].filter(([n]) => !want.length || want.includes(n));
+const jobs = [...Object.entries(SAND).map(([n, s]) => [n, () => sand(s)]), ...Object.entries(PHOTO).map(([n, p]) => [n, () => photo(p)]), ...Object.entries(MOSS).map(([n, m]) => [n, () => moss(m)])].filter(([n]) => !want.length || want.includes(n));
 for (const [name, make] of jobs) {
   const buf = await make(), out = Buffer.alloc(N * N * 4), mean = [0, 0, 0];
   for (let i = 0; i < N * N; i++) { for (let c = 0; c < 3; c++) { mean[c] += buf[i * 4 + c]; out[i * 4 + c] = Math.round(srgb(buf[i * 4 + c])); } out[i * 4 + 3] = Math.round(255 * (0.25 + 0.75 * buf[i * 4 + 3])); }
