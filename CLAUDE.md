@@ -49,6 +49,7 @@
 - **The colour of water is what is dissolved in it** (`util/wateroptics.js`, measured absorption; `tests/wateroptics.test.mjs`): no separate knob for fish or plants under water. Peat water and wood give the tannin.
 - The lamp's shadow, falloff, caustics and bounce are in `render/lamp.js`; exposure and grading in `engine/gfx.js` `GRADE` with neutral tone mapping. Judge a change on blackwater, choco and highland, on both graphics paths.
 - In a material, put a texture read that most pixels do not need in a branch, with `.grad`.
+- **Clean glass is never lit** (26 Dec 2026): a pane takes a little light away and mirrors by Fresnel (`util/glassoptics.js`, `render/glassmirror.js`: sharp from the drawn picture on High and Ultra, the materials' mean colours on Balanced and Low); only dew is pale. The background's ends are closed and sealed by `render/walledge.js`; upright corners are glass and silicone, no posts. A premade set's bed is painted only where it can rest (`REPOSE`). Check with `tools/steps/corner-look.mjs`.
 - **Moss is one kind everywhere: cushion moss** (owner, 26 Dec 2026; a feather moss read as "mini fennels"): short, dense, star-shaped shoots, in the colour of the moss on the scanned rocks. The mat is `mossOn` (`render/shaders.js`), the shoots near the lens `render/moss.js`, where they stand `sim/moss.js`: the three share one noise, one tone and one dome, change them together.
 
 ## Movement rule (owner, 6 Oct 2026)

@@ -64,9 +64,11 @@ export class Stage {
       return out;
     })().toVar();
     const body = dew.x, rim = dew.y, haze = dew.z;
-    m.opacityNode = float(0.035).add(fres.mul(0.12)).add(body.mul(0.09)).add(rim.mul(0.4)).add(haze);
+    // Clean glass scatters nothing: it takes a little light away, more along a slant. Only dew is lit by the lamp. (Lit as a pale film, the panes
+    // stood round every tank as a flat grey veil. What the side panes mirror is render/glassmirror.js.)
+    m.opacityNode = float(0.03).add(fres.mul(0.1)).add(body.mul(0.09)).add(rim.mul(0.4)).add(haze);
     m.roughnessNode = mix(float(0.04), float(0.3), clamp(body.add(haze), 0, 1));
-    m.colorNode = mix(vec3(0.8, 0.92, 0.9), vec3(0.96, 0.99, 1), clamp(rim.add(haze), 0, 1));
+    m.colorNode = mix(vec3(0.012, 0.022, 0.019), vec3(0.96, 0.99, 1), clamp(body.mul(0.5).add(rim).add(haze.mul(4)), 0, 1));
     return m;
   }
 
@@ -101,7 +103,11 @@ export class Stage {
         frame(t, t, d + t * 2, -w / 2 - t / 2 - g, y, 0);
         frame(t, t, d + t * 2, w / 2 + t / 2 + g, y, 0);
       }
-      for (const x of [-w / 2 - g - t / 2, w / 2 + g + t / 2]) for (const z of [d / 2 + g, -d / 2 - t / 2]) frame(t, h, t, x, h / 2, z);
+      // The upright corners are glass on glass: no post, the front pane's cut edges (green: they are looked into along the pane) and a bead of
+      // black silicone inside each corner, about as wide as the glass is thick (est).
+      const edge = new THREE.MeshStandardNodeMaterial({ color: 0x163a2f, roughness: 0.25, metalness: 0 });
+      for (const sx of [-1, 1]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.02, h, g), edge); m.position.set(sx * (w / 2 + g + 0.01), h / 2, d / 2 + g / 2); root.add(m); }
+      root.add(new THREE.Mesh(siliconeBeads(w, d, h, g), new THREE.MeshStandardNodeMaterial({ color: 0x0b0c0d, roughness: 0.38, metalness: 0 })));
     }
     frame(w + g * 2, 0.8, d + 1, 0, -0.4, 0);
     frame(w + g * 2, h, 0.5, 0, h / 2, -d / 2 - 0.4);
@@ -248,6 +254,22 @@ export class Stage {
 // Freed a second later, not now (N20c): disposing a light frees its shadow resources, and a frame already encoded with the
 // old tank's light can still be submitted after the swap: "Buffer used in submit while destroyed" on WebGPU (bisected to
 // this dispose, 0 errors in 4 journeys with it off, 2-3 in every run with it on). Same delay as gfx.js disposePasses.
+// The beads in the four upright corners: a hollow fillet, `r` cm along each pane.
+function siliconeBeads(w, d, h, r, seg = 5) {
+  const pos = [], nor = [], idx = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const base = pos.length / 3, cx = sx * (w / 2 - r), cz = sz * (d / 2 - r);
+    for (let k = 0; k <= seg; k++) {
+      const a = (k / seg) * Math.PI / 2, x = cx + sx * r * Math.cos(a), z = cz + sz * r * Math.sin(a);
+      pos.push(x, 0, z, x, h, z); for (let e = 0; e < 2; e++) nor.push(-sx * Math.cos(a), 0, -sz * Math.sin(a));
+    }
+    for (let k = 0; k < seg; k++) { const i = base + k * 2; if (sx * sz > 0) idx.push(i, i + 2, i + 1, i + 1, i + 2, i + 3); else idx.push(i, i + 1, i + 2, i + 1, i + 3, i + 2); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setIndex(idx);
+  return geo;
+}
+
 export function disposeLightsLater(lights, ms = 1000, later = setTimeout) {
   if (lights.length) later(() => { for (const l of lights) l.dispose?.(); }, ms);
   return lights.length;

@@ -16,6 +16,7 @@
 // where animals.placement allows, and the tank's environment is tuned so what
 // lives there is comfortable.
 
+import { REPOSE } from './support.js';
 import * as THREE from 'three/webgpu';
 import { FILTERS as FILTER_KINDS } from '../content/equipment.js';
 import { TANK, MAT, NMAT, sizeFactors } from './tank.js';
@@ -802,9 +803,13 @@ function rockWall(g, { L = 0, style = 'crag', moss = 0.8, rock = 0.5, mossMin = 
 
 // Ground materials from shape: sand under water, rock on steep faces, moss and soil on the rest.
 function groundPaint(g, L, { moss = 0.45, gravelBand = 1.2, rockUp = 0.82, stoneUp = 0.55, sand = null, bed = MAT.sand } = {}) {   // bed: the material under water (a recipe's `bed`: sand, soil = mud, gravel)
+  const rests = Math.cos(Math.atan(REPOSE[bed][0]));
   g.paint((x, z, hh, up, m, sandy) => {
     const mo = g.n(x, z, 0.16) * 0.8 + g.n(x, z, 0.5) * 0.3;
-    if (hh < L - 0.6 && (!sand || sand(x, z, hh))) { m[bed] = 1; return; }
+    if (hh < L - 0.6 && (!sand || sand(x, z, hh))) {
+      // The bed lies only where it can rest (support.js REPOSE: sand holds 32 degrees); a steeper face is the rock it is piled against.
+      const bare = smooth(rests, rests - 0.12, up + mo * 0.05); m[bed] = 1 - bare; m[MAT.rock] = bare * 0.6; m[MAT.stone] = bare * 0.4; return;
+    }
     if (up < stoneUp) { m[MAT.stone] = 0.35; m[MAT.rock] = 0.65; return; }
     if (up < rockUp && hh > L + 1.5) { m[MAT.rock] = 0.75; m[MAT.stone] = 0.25; if (mo > 0.75) m[MAT.moss] = 0.55; return; }
     if (hh < L + gravelBand) { m[MAT.gravel] = 0.6; m[MAT.soil] = 0.4; }

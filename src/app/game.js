@@ -23,6 +23,7 @@ import { Plumbing } from '../render/plumbing.js';
 import { MossView } from '../render/moss.js';
 import { Jets } from '../render/jet.js';
 import { GlassMirror } from '../render/glassmirror.js';
+import { WallEdge } from '../render/walledge.js';
 import { SoilSide } from '../render/soilside.js';
 import { ViewLayers } from '../render/layers.js';
 import { S } from '../ui/store.js';
@@ -160,8 +161,9 @@ export class Game {
     world.mossView = new MossView(this.worldRoot, world);
     // The build below the ground, seen through the glass (render/soilside.js).
     world.soilSide = new SoilSide(this.worldRoot, world);
-    // The side glass mirroring the inside of a full tank (render/glassmirror.js): one more screen copy, so High and Ultra only.
+    // The side glass mirroring the inside of the tank (render/glassmirror.js); sharp, with one more screen copy, on High and Ultra only.
     world.glassMirror = new GlassMirror(this.worldRoot, world);
+    world.wallEdge = new WallEdge(this.worldRoot, world);
     world.glassMirror.allowed = () => this.gfx.quality === 'high' || this.gfx.quality === 'ultra';
     world.stage = this.stage;
     world.animals.camera = this.camera;
@@ -274,6 +276,7 @@ export class Game {
       W.jets?.update(dt);
       W.soilSide?.update(dt);
       W.glassMirror?.update(dt);
+      W.wallEdge?.update();
       for (const f of this.frameHooks) f(dt);
       this.fx.step();
       this.lens?.update(dt);
