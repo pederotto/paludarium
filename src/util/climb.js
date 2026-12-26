@@ -163,7 +163,8 @@ const RE_SUPPORT = [55, 0, 199, 14, -80, -18];                        // the sca
 const RE_REACH = [103, 173, 170, -9, -30, -14];                       // the scan's left arm
 const RE_FAR = [118, 176, 172, -6, -22, -10];                         // the reach in the walking clip: the hand far ahead of the snout, the digits fanned
 const FORE_REDEYE = [[0, RE_SUPPORT], [0.12, RE_SUPPORT.map((v, i) => v + (RE_REACH[i] - v) * 0.4)], [0.25, RE_FAR], [0.45, RE_REACH.map((v, i) => v + (i === 4 ? -10 : 0))], [0.80, RE_SUPPORT], [1, RE_SUPPORT]];
-export const CRAWL_SETS = { default: { hind: HIND_CRAWL, fore: FORE_CRAWL }, redeye: { hind: HIND_REDEYE, fore: FORE_REDEYE } };
+// (gather: the leg folded up beside the body, where a hind leg goes that has no room behind it yet: skeleton.js foldToGround; the scanned pose on every frog, it leaves the toes highest on all of them)
+export const CRAWL_SETS = { default: { hind: HIND_CRAWL, fore: FORE_CRAWL, gather: RE_GATHER }, redeye: { hind: HIND_REDEYE, fore: FORE_REDEYE, gather: RE_GATHER } };
 function keyed(keys, p, out, o) {
   let i = 1; while (i < keys.length - 1 && p > keys[i][0]) i++;
   const [p0, A] = keys[i - 1], [p1, B] = keys[i], k = smooth((p - p0) / (p1 - p0 || 1));
@@ -185,13 +186,14 @@ export function climbPose(st, out = {}) {
   const rL = reach(st.fL), rR = reach(st.fR), sc = out.scap ??= [0, 0, 0, 0], fc = out.fcurl ??= [0, 0];
   sc[0] = 12 * rL; sc[1] = 22 * rL; sc[2] = 12 * rR; sc[3] = 22 * rR;
   fc[0] = 30 * peel(st.fL); fc[1] = 30 * peel(st.fR);
-  out.move = climbMove(st, out.move);
+  out.move = climbMove(st, out.move); out.gather = K.gather;
   return out;
 }
 
-// What the muscle layer reads (render/creatures/muscles.js motionOf): the mode, each hind leg's own phase and its strength.
+// What the muscle layer reads (render/creatures/muscles.js motionOf): the mode, each limb's own phase and its strength.
 export function climbMove(st, out = {}) {
-  out.mode = 'climb'; out.pL = st.hL; out.pR = st.hR; out.ampL = st.act ? 1 : 0; out.ampR = st.act ? 1 : 0;
+  out.mode = 'climb'; out.pL = st.hL; out.pR = st.hR; out.fL = st.fL; out.fR = st.fR;
+  out.ampL = out.ampR = out.ampFL = out.ampFR = st.act ? 1 : 0;
   return out;
 }
 

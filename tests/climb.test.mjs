@@ -123,3 +123,20 @@ test('crawl: the pose hangs the hind legs stretched at the lift-off and folds th
   assert.ok(yawMax > 8 && yawMin < -8, `sway ${yawMin} ... ${yawMax}`);
   assert.equal(climbMove(st).mode, 'climb');
 });
+
+// Rearing up a wall the crawl's hanging legs went down through the ground, by up to the whole leg (7 cm on the red-eyed tree frog; seen in the Test Lab, 26 Dec 2026): near the ground a hind leg is
+// folded as far as the room behind the body asks, and straightens as the body rises (skeleton.js foldToGround).
+test('a frog at the foot of a wall has its hind feet on the ground, not under it', async () => {
+  const fs = await import('node:fs'), { skeletonRig, poseStroke, ROW_FLOATS } = await import('../src/render/creatures/skeleton.js'), { climbState, climbStep, climbPose } = await import('../src/util/climb.js');
+  const man = JSON.parse(fs.readFileSync('public/assets/creatures/manifest.json', 'utf8')), row = new Float32Array(ROW_FLOATS); let seed = 5; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (const [id, set] of [['redeye.swim', 'redeye'], ['reedfrog.swim', 'default'], ['dartfrog.swim', 'default'], ['harlequin.swim', 'default'], ['toad.swim', 'default']]) {
+    const rig = skeletonRig(man[id].skeleton, {}), hip = -rig.B.find((b) => b.name === 'thighL').head[2], leg = rig.B.filter((b) => /^(thigh|shin|foot|toes)L$/.test(b.name)).reduce((s, b) => s + Math.hypot(...b.tail.map((v, i) => v - b.head[i])), 0);
+    const hind = rig.limbs.filter((c) => c.hind).map((c) => c.limb); assert.equal(hind.length, 2, `${id}: its hind limbs`);
+    const low = (d, n) => { seed = 5; const cl = climbState(rnd, 'crawl', set); let lo = Infinity, reach = 0; for (let i = 0; i < 240; i++) { climbStep(cl, { go: 1, urgency: 0.5, bodyLen: 4, rnd }, 0.03); const p = climbPose(cl, {}); if (d != null) p.ground = { n, d }; const hu = poseStroke(rig, p, row, 0, {}).tips; for (const k of hind) { const z = hu[k][0] * n[0] + hu[k][1] * n[1] + hu[k][2] * n[2] + (d ?? 0); lo = Math.min(lo, z); reach = Math.max(reach, -z); } } return { lo, reach }; };
+    // its hips a fifth of a leg up the wall, then higher: the toes on the ground (within 1 mm at scale 1), and hanging free once there is room for them
+    for (const f of [0.2, 0.35, 0.6, 0.9]) { const r = low(hip + f * leg, [0, 0, 1]); assert.ok(r.lo > -0.1, `${id}: hips ${f} of a leg up, the toes ${(-r.lo).toFixed(2)} cm under the ground`); }
+    const free = low(null, [0, 0, 1]), far = low(100, [0, 0, 1]); assert.ok(Math.abs(far.lo - 100 - free.lo) < 1e-3, `${id}: far from the ground nothing changes`);
+    // lying on the level nothing changes either
+    const cl = climbState(rnd, 'crawl', set); for (let i = 0; i < 90; i++) { climbStep(cl, { go: 1, urgency: 0.5, bodyLen: 4, rnd }, 0.03); const A = poseStroke(rig, climbPose(cl, {}), new Float32Array(ROW_FLOATS), 0, {}).tips, B = poseStroke(rig, { ...climbPose(cl, {}), ground: { n: [0, 1, 0], d: 0 } }, new Float32Array(ROW_FLOATS), 0, {}).tips; for (const k in A) assert.ok(A[k].every((v, j) => Math.abs(v - B[k][j]) < 1e-6), `${id}: ${k} moved on the level`); }
+  }
+});

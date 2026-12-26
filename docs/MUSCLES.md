@@ -17,8 +17,9 @@ changed to match, checked against the owner's videos and published joint-angle c
 | `src/util/musculo.js` | The mechanics, pure: landmark points on bone frames, path length, tendon wrapping over a hinge (`wrapLength`), moment arms, Hill-type fibres in series with an elastic tendon (`fibreState`), tendon energy, belly volume and shape (`bellyChange`: volume kept, bunching toward the origin), activation dynamics |
 | `src/content/anuranmuscles.js` | The frog template: `ANURAN_LANDMARKS` (36, on the 17-bone skeleton), `ANURAN_MUSCLES` (16 a side), `ANURAN_WRAPS` (knee, ankle), `ANURAN_WHOLE` (mass shares, specific tension); the frames on a baked skeleton, the muscle set, path lengths, joint turning, moment arms, `muscleUnit` (fibre and tendon lengths), `excitation` (the motor pattern) |
 | `tests/anuran-muscles.test.mjs` | The validators (below); prints the stamp `MUSCLES_SCHEMA <n>` |
-| `src/render/creatures/muscles.js`, `skin.js` | The visible bellies: each muscle's state written after the bones (texels 51+ of the frog's row), the skin swelled and slid along its normal by the shader |
+| `src/render/creatures/muscles.js`, `skin.js` | The visible bellies: each muscle's state written after the bones (two to a texel from texel 72 of the frog's row, 32 slots: `MUSCLE_TEXEL0`), the skin swelled and slid along its normal by the shader |
 | `tools/rig/muscles.mjs` | The mass budget against a model, and the skin's binding to the bellies (`_MUSC`, `_MUSU`; `--write`, every existing attribute checked unchanged). All 21 frog models bound on 5 October |
+| `tools/rig/muscle-map.mjs`, `tools/steps/muscle-climb.mjs` | Which skin each belly holds, drawn flat; a climbing frog in the Test Lab with its muscles and with them at rest, the same frame, on either graphics path |
 | `src/util/hop.js`, `util/gait.js leapPose` | The hop as real frogs make it (below) |
 | `src/content/anuranheadmuscles.js` | The head: the buccal pump (breathing), the swallow, the jaw and neck groups (below) |
 | `tests/frog-hop.test.mjs`, `hop-plan.test.mjs`, `anuran-head.test.mjs` | The hop drawn as the game draws it against the owner's clips; the hop's physics over every hop the game can ask for; the pump against its source |
@@ -58,6 +59,32 @@ IFB, ST, SA_AL (sartorius, adductor longus), AM, ILI (iliacus internus and exter
 gemellus), OE_PEC (obturator externus, pectineus), IFM. Shank: PL (plantaris longus, over the heel to the plantar aponeurosis),
 TiAL, TiP, TiAB, PER_ECB (peroneus, extensor cruris brevis). Not modelled: the obturator internus (a ring round the hip that turns the
 femur about its length; a path cannot hold it), the back and pelvis muscles, the foot.
+
+## The arms and the flank wall (26 Dec 2026)
+
+The Movement rule asks for the muscles that make a movement; the arms and the body wall had none, so a climbing frog was drawn up by bare bones. Added, each side:
+
+| Group | What it does here | At work | Shapes the skin |
+|---|---|---|---|
+| DEL (deltoid, both heads) | draws the arm forward and out: the reach | the swing, and a second burst in the stance | yes |
+| PECT (pectoralis, coracoradialis' shoulder part) | draws the arm down and back: the pull | 0.30-0.76 of the arm's cycle | yes |
+| TRB (triceps, over the elbow) | straightens the elbow: the prop | from contact through the stance | yes |
+| FDC (the hand's flexors, over the wrist) | presses the pads: the grip | from about 0.03 of a cycle after contact to before the lift-off | yes |
+| LAT, CRAD, EDC | the latissimus (pull), the elbow's flexor (drawing up), the digits' extensors (the hand opening) | | no, deep or thin |
+| OBE (external oblique with the transversus) | bends and tightens the trunk's wall | a load held through a walk or a climb, more on the side it bends to, bursts in the kick, the take-off and the landing | yes, as a sheet |
+
+- **A sheet** (`sheet: { half, thick, amp, draw }`) is not a belly: it thickens with its fibres' shortening and draws the wall in with its tension. It is bound round the trunk
+  (`roundTrunk` in `tools/rig/muscles.mjs`), never to a limb lying against it. An arm's belly holds only the skin on its own side of the bone (`onItsSide`): the arm is so thin that
+  nearness alone gave every belly all of it.
+- **Timing** is measured on walking tree frogs, by EMG (Manzano, Abdala and Herrel 2008, J Anat 213:296, doi 10.1111/j.1469-7580.2008.00929.x: the swing is 0.30 of the cycle, the flexors come
+  on about 50 ms after contact and go off 200-300 ms before the swing, the deltoid fires twice, the triceps through contact). In a hop the arms take the landing (Akella and Gillis 2011,
+  doi 10.1002/jez.643, abstract only). Attachments: Ecker 1889 (The Anatomy of the Frog, section II), Holmes 1906 (The Biology of the Frog, pp. 254-258).
+- **Guesses**: how hard each fires, the arms' muscle (2.8 % of body mass, the most a dart frog's upper arm holds), the shares, the fibre lengths, the sheet's size and draw, and that PECT and LAT pull
+  through the stance (read from their lines, no EMG found). The oblique's timing has no source in a frog.
+- **Sitting**: a one-body frog (the common frog, the harlequin) sat with the leap's folding muscles half on, because its sit is a pose with leg angles like a leap's. `motionOf` now reads its feet
+  and its strike: `sit`, `step` or `lunge`.
+- **Test**: `tests/bodyrule.test.mjs` "every moving frog has its muscles active" drives all the frog bodies through swimming, both climbs, the hop and the walk: in every frame that moves the body a
+  limb's muscle works, each group works in each movement, and no wired belly keeps its shape. Smallest change: the toad's calf in its walk, 1.4 % of its thickness.
 
 ## Validators (tests/anuran-muscles.test.mjs), all passing on 5 October
 

@@ -17,6 +17,7 @@ import { limbFrame, turnFrame, turnStep, pivotShift, turnSteps, turnPose, steerL
 import { PLANS, planOf, limitRig, swimProfile } from '../util/bodyplan.js';
 import { swimState, swimStep, swimPose, leapPose, HIND, FORE } from '../util/gait.js';
 import { climbState, climbStep, climbPose, CLIMB } from '../util/climb.js';
+import { routeStep, routeTurn, dressRoute, mountArc, carryYaw } from './climbroute.js';
 import { swimMotion, spinHz, queuePush, pushPending } from '../util/swimturn.js';
 import { hopPlan, hopAt, hopPitch, hopFrame, svlOf } from '../util/hop.js';
 import { STEP, stepperNew, stepperStep, stepTurnCap } from '../util/steps.js';
@@ -74,6 +75,7 @@ const _fr = new Array(9), _gp = [0, 0, 0], _bb = { X: 0, z0: 0, z1: 0, H: 0 }, _
 export const PERCH_PIECES = new Set(['wood', 'roots', 'stump', 'cork', 'bamboopole', 'floatlog', 'fallenlog', 'sculpt', 'hollowlog', 'logpile', 'branch']);
 // Plants a perching frog uses: broad leaves to sit on, or reed stems to cling to (grass and creeping plants hold no frog).
 const PERCH_PLANTS = { bromeliad: 'leaf', guzmania: 'leaf', neoregelia: 'leaf', monstera: 'leaf', fern: 'leaf', fernph: 'leaf', cattail: 'stem', bamboo: 'stem' };   // (frogs sit in a bromeliad's cup leaves)
+const STALKED = new Set(['monstera', 'fern', 'fernph']);      // (their leaves stand on stalks; the others are rosettes of leaves from the ground up)
 const _pm = new THREE.Mesh(undefined, new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide }));   // a plant instance, for rays
 _pm.matrixAutoUpdate = false;
 // The heading that puts a frog's head up when its belly is to a vertical surface with outward normal N (Animals.draw turns
@@ -95,7 +97,6 @@ const _qi = new THREE.Quaternion(), _qs = new THREE.Quaternion(), _qx = new THRE
 const _lfit = { ok: false, dip: 0, slide: 0, err: 0, fwd: 0, side: 0 };
 const PADLESS = new Set(['bumblebee', 'toad', 'ediblefrog', 'commonfrog']);   // (the last two are the European frogs, not in the game yet: no toe pads either; the owner, 6 Oct 2026: toads and common frogs do not climb)
 const EXIT_LOOK = 160;      // how far across the water a frog in it looks for a way out (cm: past the far side of any tank)
-const _gf = new Array(9);
 // Body radius per kind (x species size): animals of one medium keep their distance (see separate()).
 const FISH_FLOOR = 0.5;          // cm: the lowest a swimming fish's middle is held over the ground
 const RELOCATE_BAN_MS = 20000;
@@ -1167,6 +1168,7 @@ export class Animals {
           // Looking round (vis): a body without a neck turns on the spot, while it is sitting or resting and nothing else moves it.
           const rest = !a.hop && !a.swimming && !a.perch && !a.wallMode && !a.onWall && !a.st && (sp.kind === 'frog' || sp.kind === 'toad' ? a.fs === 'sit' : a.state !== 'walk');
           if (!rest || Math.abs(angDiff(a.lookTo, a.yaw ?? 0)) < 0.02) a.lookTo = null;
+          else if (dt > 0 && this.limbTurner(a, sp)) { if (this.limbTurn(a, sp, a.lookTo, dt / this.tf)) a.lookTo = null; }
           else if (dt > 0) this.turnTo(a, sp, a.lookTo, sp.kind === 'frog' || sp.kind === 'toad' ? dt / this.tf : dt, 4);
         }
         if (dt > 0 && LIVE.has(sp.kind)) this.hunter(a, sp, dt);
@@ -1816,6 +1818,16 @@ export class Animals {
       if (this.canStep(a, nx, nz) && this.depthOkFor(a, sp, nx, nz)) { a.pos.x = nx; a.pos.z = nz; a.pivotMoved = (a.pivotMoved ?? 0) + Math.hypot(dx, dz); }
     }
     return a.yaw;
+  }
+
+  // The red-eyed tree frog turns on the ground as it does on its perch (sim/climbroute.js routeTurn): the yaw comes out of its crawl's steps, drawn on its climbing body with the
+  // skeleton and the muscles; the body it sits in has neither, so it only sits (26 Dec 2026). True once it faces `want` with its limbs down.
+  limbTurner(a, sp) { return !!sp.crawlSet && !a.perch && !a.swimming && !a.hop; }
+  limbTurn(a, sp, want, dt) {
+    const cl = a.climb ??= climbState(rand, 'crawl', sp.crawlSet), bb = this.bodyBox(a, sp);
+    if (routeTurn(a, want, cl, { rnd: rand, urgency: a.fear ? 1 : a.order ? 0.7 : 0.4, bodyLen: Math.max(1, bb.z1 - bb.z0) }, dt)) return true;
+    a.climbOn = true; a.stepping = cl.act ? 0.18 : 0;
+    return false;
   }
 
   // The turn's pose, once a step (move()): the yaw rate (smoothed), the legs' turning mix and the spine's bend, head lead and tail
@@ -2673,7 +2685,7 @@ export class Animals {
   // (it saves water); at dusk, or when hungry, it climbs down and hunts on the ground like any frog (frog()). Returns true
   // while it is on its way, climbing, perched or climbing down (frog() is skipped), false when frog() is in charge.
   // The way (perchRoute): on foot to the foot of the climb, then along `path`, points on the climb itself (up the stem, up the
-  // background, over the wood, up the glass), and back down the same way. A tree frog keeps its feet dry the whole way; a reed
+  // background, over the wood, up the glass), each with the surface's normal there, and back down the same way, by its limbs all along (sim/climbroute.js). A tree frog keeps its feet dry the whole way; a reed
   // frog (sp.perchSwim) may swim to the foot, in the stroke. Neither walks over water.
   perchFrog(a, sp, dt) {
     const W = this.world, T = W.terrain;
@@ -2683,15 +2695,14 @@ export class Animals {
     if (!day && a.perch?.ph === 'sit') a.perchStay = (a.perchStay ?? 30 + rand() * 90) - dt; else if (a.perch?.ph !== 'sit') a.perchStay = null;
     const want = (day || (a.perch ? (a.perchStay ?? 1) > 0 : a.fs === 'sit' && !a.fear)) && a.hunger < 0.6 && !a.swimming && !a.order && !a.hop;
     const P = a.perch;
-    a._surfPrev = a._surfOn; a._surfOn = false; a.climbOn = false;
+    a.climbOn = false;
     if (P && !P.path) a.perch = null;                                    // (a perch from an older version: start again)
     else if (P) {
       const gone = (P.plant && !W.plants.list.includes(P.plant)) || (P.piece && !W.decor.pieces.includes(P.piece));
       if (P.ph === 'go' && gone) { this.perchQuit(a, P); return false; }
       if ((P.ph === 'sit' && (!want || gone)) || (P.ph === 'up' && gone)) {
         P.left = gone ? 'gone' : a.order ? 'hunting' : a.hop ? 'hop' : a.hunger >= 0.6 ? 'hungry' : day ? 'dusk' : 'roaming';
-        P.i = P.ph === 'sit' ? P.path.length - 2 : P.i - 1;              // back down the way it came
-        P.ph = 'down';
+        P.ph = 'down'; P.face = null;                                    // back down the way it came
       }
       a.speedNow = 0; a.state = 'rest';
       if (P.ph === 'go') {
@@ -2700,7 +2711,7 @@ export class Animals {
         // (a pump move, a spring): it gives up on this perch.
         if (dist < P.near - 0.25) { P.near = dist; P.stuck = 0; } else P.stuck += dt;
         // Held off the foot by a neighbour's stems or a body in the way, but nearly there: it starts the climb from where it is.
-        if (P.stuck > 1 && dist < 1.5) { P.path[0] = a.pos.clone(); P.base = P.path[0]; P.ph = 'up'; P.i = 1; a.swimming = false; return true; }
+        if (P.stuck > 1 && dist < 1.5) { const q = a.pos.clone(); q.n = P.path[0].n; q.ground = true; P.path[0] = P.base = q; P.ph = 'up'; a.swimming = false; return true; }
         // An arboreal frog on foot to the foot of its climb crawls (util/climb.js, as on the climb itself): the step and the turn out of its limbs.
         const crawl = sp.perch && !PADLESS.has(a.sp) && !a.swimming;
         let step, nx, nz;
@@ -2709,11 +2720,18 @@ export class Animals {
           const m = climbStep(cl, { rnd: rand, go: dist > 0.1 ? 1 : 0, steer: clamp(err / CLIMB.yawPulse, -1, 1), urgency: 0.7, bodyLen: Math.max(1, bb.z1 - bb.z0) }, dt);
           a.yaw = (a.yaw ?? 0) + (Math.abs(m.dyaw) > Math.abs(err) ? err : m.dyaw);
           step = Math.min(dist, m.adv * Math.max(0, Math.cos(err)));
+          // (a stride is as long up a slope as on the level)
+          if (step > 1e-4) step /= Math.hypot(1, (T.heightAt(a.pos.x + Math.sin(a.yaw) * step, a.pos.z + Math.cos(a.yaw) * step) - T.heightAt(a.pos.x, a.pos.z)) / step);
           nx = a.pos.x + Math.sin(a.yaw) * step; nz = a.pos.z + Math.cos(a.yaw) * step;
           a.climbOn = true; a.stepping = cl.act ? 0.18 : 0;
         } else {
-          step = Math.min(dist, sp.speed * 2.2 * dt);
-          nx = a.pos.x + (dx / (dist || 1)) * step; nz = a.pos.z + (dz / (dist || 1)) * step;
+          // (a reed frog in the water: the stroke moves and turns it, as in frogSwim)
+          const err = angDiff(Math.atan2(dx, dz), a.yaw ?? 0), sw0 = a.sw, spin = sw0 && Math.abs(err) > (sw0.spin ? 0.9 : 1.57) ? Math.sign(err) : 0;
+          if (sw0) sw0.spin = spin;
+          const v = this.swimClock(a, sp, 0.9, dt, err / 0.9, false, spin ? { spin, spinErr: Math.abs(err), spinHz: spinHz(0.9) } : { spinHz: spinHz(0.9) }), run = !!a.sw.sp?.run;
+          const mo = swimMotion(a.sw, swimProfile(a.sp), run ? { intent: 'spin', dir: a.sw.sp.dir } : {}, dt);
+          a.yaw = (a.yaw ?? 0) + mo.dyaw; step = run ? 0 : Math.min(dist, v * dt);
+          nx = a.pos.x + mo.px + Math.sin(a.yaw) * step; nz = a.pos.z + mo.pz + Math.cos(a.yaw) * step;
         }
         if (P.stuck > 3 || (step > 1e-4 && !this.okFor(sp.perchSwim ? 'any' : 'land', nx, nz, 99, (a.rad ?? 0.5) * 0.9))) { this.perchQuit(a, P); return false; }
         a.pos.x = nx; a.pos.z = nz;
@@ -2721,110 +2739,51 @@ export class Animals {
         a.swimming = s > g + 0.9 * sp.size;                              // (only a reed frog gets here: it swims, in the stroke)
         if (a.swimming) {
           a.pos.y = s - this.swimDepth(a, sp); a.normal = null; a.pitch = 0;
-          this.swimClock(a, sp, 0.9, dt);
         } else { a.pos.y = g; a.normal = T.normalAt(nx, nz); }
-        if (dist > 0.05 && !crawl) a.yaw = angLerp(a.yaw ?? 0, Math.atan2(dx, dz), Math.min(1, dt * 6));
         a.speedNow = step / Math.max(1e-4, dt); a.state = 'walk';
-        if (crawl ? dist < 0.3 : dist - step < 0.05) { P.ph = 'up'; P.i = 1; a.swimming = false; a.normal ??= T.normalAt(a.pos.x, a.pos.z); }
+        if (dist < 0.3) { P.ph = 'up'; a.swimming = false; a.normal ??= T.normalAt(a.pos.x, a.pos.z); }
         return true;
       }
       if (P.ph === 'up' || P.ph === 'down') {
-        const goal = P.path[P.i];
-        const dx = goal.x - a.pos.x, dy = goal.y - a.pos.y, dz = goal.z - a.pos.z, dist = Math.hypot(dx, dy, dz), dh = Math.hypot(dx, dz);
-        // Belly to a surface (the pane, a piece's side) the climb is the limbs' (util/climb.js): pulses of the four limbs, and the advance and the yaw come
-        // out of them (owner's Movement rule); a stem, the ground and the water as before.
-        const surf = PADLESS.has(a.sp) ? null : P.exit === 'glass' ? (P.i >= 2 && P.i <= P.glassTo ? P.glassN : null) : P.glassN ? (Math.abs(dy) > dh * 1.5 ? P.glassN : null) : goal.n ?? null;
-        let step = 0;
-        if (surf) {
-          const cl = a.climb ??= climbState(rand, sp.perch ? 'crawl' : 'pulse', sp.crawlSet), bb = this.bodyBox(a, sp), want = dist > 0.05 ? this.glassYawTo(surf, dx, dy, dz) : (a.yaw ?? 0);
-          if (!a._surfPrev) { a.yaw = want; cl.t = -1; cl.hold = 0.15; }       // (it takes hold of the surface heading the way it climbs: the mount, as before)
-          const err = angDiff(want, a.yaw ?? 0);
-          const m = climbStep(cl, { rnd: rand, go: dist > 0.3 ? 1 : 0, steer: clamp(err / CLIMB.yawPulse, -1, 1), urgency: 0.6, bodyLen: Math.max(1, bb.z1 - bb.z0) }, dt);
-          a.yaw = (a.yaw ?? 0) + (Math.abs(m.dyaw) > Math.abs(err) ? err : m.dyaw);
-          const adv = Math.min(dist, m.adv * Math.max(0, Math.cos(err)));
-          surfaceFrame(surf.x, surf.y, surf.z, a.yaw, _gf);
-          a.pos.x += _gf[0] * adv; a.pos.y += _gf[1] * adv; a.pos.z += _gf[2] * adv;
-          step = adv; a.climbOn = true; a._surfOn = true; a.stepping = cl.act ? 0.18 : 0;
-        } else {
-          step = Math.min(dist, sp.speed * 1.4 * dt);
-          if (dist > 1e-3) { a.pos.x += (dx / dist) * step; a.pos.y += (dy / dist) * step; a.pos.z += (dz / dist) * step; }
+        // Every stretch of a climb is the limbs' (owner's Movement rule; sim/climbroute.js): over the ground to its foot, rearing up against it, up a stem, the
+        // background, a piece or the pane, over onto a leaf, and out of the water up a bank: belly to what is there, the advance and the yaw out of its steps.
+        const cl = a.climb ??= climbState(rand, sp.perch || PADLESS.has(a.sp) ? 'crawl' : 'pulse', sp.crawlSet), bb = this.bodyBox(a, sp), dir = P.ph === 'up' ? 1 : -1;
+        const R = P.way ??= { path: P.path, s: 0, dir: 0, near: Infinity, nn: steadyNormal(null, a.normal ? [a.normal.x, a.normal.y, a.normal.z] : [0, 1, 0], dt) };
+        if (R.dir !== dir) { R.dir = dir; R.near = Infinity; P.stuck = 0; }
+        // (out of the water, or from something it fears, a pulse follows the last at once and a crawl goes at its fastest; up to a perch it takes its time)
+        const hurry = P.fear || P.exit ? (cl.gait === 'crawl' ? 1 : 1.3) : 0.6;
+        const x0 = a.pos.x, y0 = a.pos.y, z0 = a.pos.z, r = routeStep(a, R, cl, { rnd: rand, urgency: hurry, bodyLen: Math.max(1, bb.z1 - bb.z0) }, dt);
+        a.normal = V(r.n.x, r.n.y, r.n.z); a.pitch = 0; a.climbOn = true; a.stepping = cl.act ? 0.18 : 0; a.state = 'walk';
+        a.speedNow = Math.hypot(a.pos.x - x0, a.pos.y - y0, a.pos.z - z0) / Math.max(1e-4, dt);
+        // No nearer its end for some seconds (the glass, a bank or a piece keeps its body off the line): climbing out of the water it lets go and swims for
+        // another way out (that one is no good for a while); else this perch is given up. (A dart frog holds between its pulses, a turn round takes two steps.)
+        if (r.left < R.near - 0.05) { R.near = r.left; P.stuck = 0; }
+        else if (r.left > 0.15 && (P.stuck += dt) > (P.exit ? 4.5 : 6)) {
+          if (!P.exit) { this.perchQuit(a, P); return false; }
+          a.perch = null; a.normal = null; a.timer = 0;
+          (a.badShore ??= []).push([P.top.x, P.top.z]); if (a.badShore.length > 8) a.badShore.shift();
+          return false;
         }
-        // Climbing out of the water and held back (the glass or a bank keeps its body off the next point for 2 s): it lets go and
-        // swims for another way out (that one is no good for a while).
-        if (P.exit) {
-          if (P.gi !== P.i) { P.gi = P.i; P.near = Infinity; P.stuck = 0; }
-          if (dist < P.near - 0.05) { P.near = dist; P.stuck = 0; }
-          else if ((P.stuck += dt) > (surf ? 4.5 : 2)) {             // (a pulsed climb holds between its pulses)
-            a.perch = null; a.pitch = 0; a.normal = null; a.timer = 0;
-            (a.badShore ??= []).push([P.top.x, P.top.z]); if (a.badShore.length > 8) a.badShore.shift();
-            return false;
-          }
-        }
-        // A climb that gets no nearer its next point (the body held off it: a waypoint the glass or a piece keeps it from) is given up after a few seconds, as the exits above are:
-        // it was left holding the foot of the glass for good, a route made before its body had loaded putting the snout's point inside the pane.
-        if (!P.exit) {
-          if (P.gi !== P.i) { P.gi = P.i; P.near = Infinity; P.stuck = 0; }
-          if (dist < P.near - 0.05) { P.near = dist; P.stuck = 0; }
-          else if ((P.stuck += dt) > (surf ? 6 : 4)) { this.perchQuit(a, P); return false; }
-        }
-        let onGlass = false;
-        if (P.exit === 'glass') {
-          // Out of the water up the glass: belly to it, heading the way it climbs (up, along the pane, down onto the land); at the
-          // foot of the glass in the water and on the land beyond it, by its heading.
-          if (P.i >= 2 && P.i <= P.glassTo) { a.normal = P.glassN; onGlass = true; }
-          else { a.normal = P.i > P.glassTo ? T.normalAt(a.pos.x, a.pos.z) : null; if (dh > 0.05) a.yaw = angLerp(a.yaw ?? 0, Math.atan2(dx, dz), Math.min(1, dt * 6)); }
-          a.pitch = 0;
-        } else if (P.glassN) {
-          // On the glass belly to it, head up (head first coming down); across the ground at its foot, standing on the ground.
-          if (Math.abs(dy) > dh * 1.5) { a.normal = P.glassN; onGlass = true; }
-          else { a.normal = T.normalAt(a.pos.x, a.pos.z); if (dh > 0.05) a.yaw = angLerp(a.yaw ?? 0, Math.atan2(dx, dz), Math.min(1, dt * 6)); }
-          a.pitch = 0;
-        } else if (goal.n) {
-          // Up the side of a piece: belly to its surface here, heading the way it climbs, the belly plane on the surface (as on the glass).
-          a.normal = goal.n; onGlass = true; a.pitch = 0;
-        } else {
-          // Up a stem or the background, over wood: drawn by heading and pitch, nose up the climb (head first coming down).
-          a.normal = null;
-          if (dh > 0.05) a.yaw = angLerp(a.yaw ?? 0, Math.atan2(dx, dz), Math.min(1, dt * 6));
-          if (dist > 0.05) a.pitch = lerp(a.pitch ?? 0, clamp(-Math.atan2(dy, dh), -1.25, 1.25), Math.min(1, dt * 8));
-        }
-        // Belly to the glass it is ON the glass: the belly plane GLASS_GAP off the pane all the way up, not on the straight line from the foot of
-        // the climb to the top, which kept it 2 cm out in the air at the start (the plane through the pane's points of the path: its top).
-        if (onGlass && goal.n && !P.glassN) {                            // (a piece's side: the plane through the point it is climbing to, along its normal)
-          const n = goal.n, off = (a.pos.x - goal.x) * n.x + (a.pos.y - goal.y) * n.y + (a.pos.z - goal.z) * n.z, k = Math.min(1, dt * 8) * off;
-          a.pos.x -= n.x * k; a.pos.y -= n.y * k; a.pos.z -= n.z * k;
-        } else if (onGlass) {
-          const n = P.glassN, gp = P.exit ? P.path[2] : P.top, off = (a.pos.x - gp.x) * n.x + (a.pos.z - gp.z) * n.z, k = Math.min(1, dt * 8) * off;
-          a.pos.x -= n.x * k; a.pos.z -= n.z * k;
-        }
-        a.speedNow = step / Math.max(1e-4, dt); a.state = 'walk';
-        if (surf ? Math.hypot(goal.x - a.pos.x, goal.y - a.pos.y, goal.z - a.pos.z) < 0.3 : dist - step < 0.05) {
-          P.i += P.ph === 'up' ? 1 : -1;
-          if (P.ph === 'up' && P.i >= P.path.length) {
-            // Out of the water (startExit): it sits on the land it climbed onto, a moment, then frog() is in charge again.
-            if (P.exit) {
-              a.perch = null; a.pitch = 0; a.fs = 'sit'; a.fsT = 0.6 + rand() * 1.5; a.chain = 0; a.crouch = 0; a.timer = 0; a.hd = a.yaw;
-              a.pos.y = T.heightAt(a.pos.x, a.pos.z); a.normal = T.normalAt(a.pos.x, a.pos.z);
-              return true;
-            }
-            P.ph = 'sit'; a.pitch = 0;
-          }
-          else if (P.ph === 'down' && P.i < 0) {
-            a.perch = null; a.pitch = 0; a.fs = 'sit'; a.fsT = 1 + rand() * 2; a.perchT = 20 + rand() * 20;
-            a.pos.y = T.heightAt(a.pos.x, a.pos.z); a.normal = T.normalAt(a.pos.x, a.pos.z);
-            return true;
-          }
-        }
+        if (!r.there) return true;                                       // (it is there when its last limb has landed)
+        if (dir > 0 && !P.exit) { P.ph = 'sit'; return true; }
+        // On the ground: at the foot of its climb again, or out of the water (startExit). It sits a moment, then frog() is in charge again.
+        const g = T.normalAt(a.pos.x, a.pos.z);
+        a.yaw = carryYaw(r.n, g, a.yaw); a.normal = g; a.pos.y = T.heightAt(a.pos.x, a.pos.z); a.perch = null; a.fs = 'sit';
+        if (P.exit) { a.fsT = 0.6 + rand() * 1.5; a.chain = 0; a.crouch = 0; a.timer = 0; a.hd = a.yaw; } else { a.fsT = 1 + rand() * 2; a.perchT = 20 + rand() * 20; }
         return true;
       }
-      a.pos.copy(P.top); a.pitch = 0;
+      a.pos.lerp(P.top, Math.min(1, dt * 6)); a.pitch = 0;              // (it settles the last millimetre)
       a.crouch = 0.6;                                                    // pressed flat on the leaf, the wood or the glass
-      a.normal = P.glassN ?? P.up ?? UP;                                 // (on a leaf: tilted with it)
-      if (P.glassN) {
-        // (it shuffles round where its body stays clear of the ground: perchFits at the new heading)
-        if (rand() < dt * 0.03) { const y = P.glassYaw + (rand() - 0.5) * 0.9; if (!P.plant || this.perchFits(a, sp, P.top, P.glassN, [y])) a.yaw = y; }
+      a.normal = P.glassN ?? P.up ?? P.path[P.path.length - 1].n ?? UP;  // (on a leaf or a log: tilted with it)
+      // It shuffles round now and then, step by step; belly to a pane or a stem only where its body stays clear of the ground (perchFits at the new heading).
+      if (P.face == null && rand() < dt * (P.glassN ? 0.03 : 0.05)) {
+        const y = P.glassN ? P.glassYaw + (rand() - 0.5) * 0.9 : (a.yaw ?? 0) + (rand() - 0.5) * 0.6;
+        if (!P.glassN || !P.plant || this.perchFits(a, sp, P.top, P.glassN, [y])) P.face = y;
       }
-      else if (rand() < dt * 0.05) a.yaw += (rand() - 0.5) * 0.6;   // shuffles round now and then
+      if (P.face != null) {
+        const cl = a.climb ??= climbState(rand, 'crawl', sp.crawlSet), bb = this.bodyBox(a, sp);
+        if (routeTurn(a, P.face, cl, { rnd: rand, bodyLen: Math.max(1, bb.z1 - bb.z0) }, dt)) P.face = null; else { a.climbOn = true; a.stepping = cl.act ? 0.18 : 0; }
+      }
       return true;
     }
     if (!want || a.lab?.drive) return false;       // (a driven frog does not choose a perch of its own: the lab says where)
@@ -2954,42 +2913,78 @@ export class Animals {
   // points of the climb from the base to the top. Null when there is no way: the foot cannot be walked to in a straight line (over
   // dry ground, or for sp.perchSwim also through water), or the way over the wood has a gap.
   perchRoute(a, sp, c) {
+    if (!c.piece || c.side != null) return this.perchWay(a, sp, c);
+    // Wood and rock: straight from where it is, unless that way goes up and down over a buttress or a knob on it, or is no way at all: then round
+    // it to the side with the easiest one (`cost`: its length, what it has to climb down again three times over, and the walk round).
+    let best = null, first = null;
+    for (const side of [0, 0.7, -0.7, 1.4, -1.4, 2.2, -2.2]) {
+      const r = this.perchWay(a, sp, { ...c, side }); if (!side) first = this.perchWhy;
+      if (r && !(best?.cost <= r.cost)) best = r;
+      if (best && best.dip < 1.5) break;
+    }
+    if (!best) this.perchWhy = first;
+    return best;
+  }
+
+  perchWay(a, sp, c) {
     const W = this.world, T = W.terrain, top = c.top, medium = sp.perchSwim ? 'any' : 'land';
     // in front of the background relief, by more than the push that keeps a body clear of it (clearOfWall)
     const gap = Math.max(0.8, (a.rad ?? 0.5) * 0.9 + 0.4), front = (x, y, z) => Math.max(z, W.wall.zAt(x, y) + gap, W.wall.zAt(x, y + 1.5) + gap);
     const why = (t) => { this.perchWhy = t; return null; };       // (what the last refusal was, for the test lab's readout)
     const dryAt = (x, z) => !(W.water.surfaceAt(x, z, 0.2) > T.heightAt(x, z) + 0.2);
-    let base, path;
+    // It goes up to a thing until its snout touches it, then rears up against it (sim/climbroute.js mountArc): `half`, from its middle to its further end.
+    const bb = this.bodyBox(a, sp), half = Math.max(bb.z1, -bb.z0) + 0.15, V3 = (x, y, z) => V(x, y, z);
+    const floor = (x, z) => (sp.perchSwim ? Math.max(T.heightAt(x, z), W.water.surfaceAt(x, z, 0.2) - 0.35 * sp.size) : T.heightAt(x, z));
+    // (`to`: the height of the first hold on it, where the arc ends; else half a body up)
+    const rear = (x, z, n, to = null, reach = half) => { const y0 = floor(x + n.x * reach, z + n.z * reach), y = Math.max(y0, floor(x + n.x * 0.4, z + n.z * 0.4)); return mountArc({ x, y, z }, n, reach, V3, { rise: to == null ? half : Math.max(0.3, to - y), from: y0 }); };
+    let base, path, out = null;                                        // `out`: the open side of what it climbs, level
     if (c.glassN) {
       // The glass, or a reed stem (`plant`): from the ground in front of it straight up, belly to it.
-      // (to the glass until its snout touches it, not through it: then up, turning belly to it)
-      const reach = c.plant ? 0 : this.bodyBox(a, sp).z1 + 0.15;
-      const n = c.glassN, off = c.plant ? coreR(c.plant) + (a.rad ?? 0.5) * 0.7 + 0.3 : Math.max(1.2, reach + 0.4);
+      const n = out = c.glassN, off = Math.max(half + 0.5, c.plant ? coreR(c.plant) + (a.rad ?? 0.5) * 0.7 + 0.3 : 1.2);
       const bx = top.x + n.x * off, bz = front(bx, T.heightAt(bx, top.z + n.z * off) + 0.1, top.z + n.z * off);
       base = V(bx, T.heightAt(bx, bz), bz);
-      const fx = top.x + n.x * reach, fz = top.z + n.z * reach;
-      path = [base, V(fx, Math.max(T.heightAt(fx, fz), base.y), fz), top];
+      path = [base, ...rear(top.x, top.z, n, null, half + (c.plant ? 0 : 0.35)).filter((q) => q.y < top.y - 0.1), top]; top.n = V(n.x, 0, n.z);
     } else if (c.plant) {
       const p = c.plant, gy = T.heightAt(p.pos.x, p.pos.z);
       if (p.pos.y - gy > 1.5) {
-        // A wall plant (a bromeliad on the background): up the background from the ground under it.
-        const bz = front(top.x, gy + 1, top.z);
-        base = V(top.x, T.heightAt(top.x, bz), bz);
-        path = [base];
-        const n = Math.max(1, Math.ceil((top.y - base.y) / 1.5));
-        for (let i = 1; i < n; i++) { const y = lerp(base.y, top.y, i / n); path.push(V(top.x, y, front(top.x, y, lerp(base.z, top.z, i / n)))); }
-        path.push(top);
+        // A wall plant (a bromeliad on the background): up the background from the ground under it, belly to the relief, over onto its leaf.
+        // (beside it, and over onto the leaf sideways: from right under a leaf, or from behind it, no turn of a body leads onto its top)
+        const beside = Math.max(2.5, half * 0.8, coreR(p) * 0.7), sg = Math.sign(a.pos.x - top.x) || 1, wx = Math.abs(top.x + sg * beside) < TANK.w / 2 - half ? top.x + sg * beside : top.x - sg * beside;
+        const g0 = T.heightAt(wx, front(wx, gy + 1, top.z)), at = this.reliefAt(wx, g0 + half, half), n = out = V(at.n.x, 0, Math.max(0.2, at.n.z)).normalize();
+        const bx = at.x + n.x * (half + 0.3), bz = front(bx, g0 + 1, at.z + n.z * (half + 0.3));
+        base = V(bx, T.heightAt(bx, bz), bz);
+        path = [base, ...rear(at.x, at.z, n)];
+        const y0 = path[path.length - 1].y, y1 = top.y - 0.3;
+        if (y1 < y0) path = path.filter((q) => q === base || q.y < y1);
+        const up = []; for (let y = y0 + 1; y < y1; y += 1) up.push(this.reliefAt(wx, y, half));
+        for (let k = 0; k < 2; k++) { const z = up.map((q, i) => ((up[i - 1] ?? q).z + 2 * q.z + (up[i + 1] ?? q).z) / 4); up.forEach((q, i) => { q.z = z[i]; }); }      // (its body bridges the hollows)
+        path.push(...up);
+        path.push(top); top.n = (c.up ?? UP).clone();
       } else {
-        // Up the stem from its foot, on the frog's side of the plant: just outside the stems that walkers are kept out of.
+        // From its foot on the frog's side, just outside the stems that walkers are kept out of: up a stalk (a fern, a monstera) belly to it and out along
+        // the leaf, or over the leaves of a rosette one after another, as they lie on the way in.
         let ux = a.pos.x - p.pos.x, uz = a.pos.z - p.pos.z;
+        // (a stalk on the side away from the leaf it is making for: up it and straight on over the top, onto the leaf)
+        const stalk = STALKED.has(p.id) && top.y - gy > half * 1.4, lx = p.pos.x - top.x, lz = p.pos.z - top.z; if (stalk && Math.hypot(lx, lz) > 0.8) { ux = lx; uz = lz; }
         const ul = Math.hypot(ux, uz) || 1; ux /= ul; uz /= ul;
-        const off = coreR(p) + (a.rad ?? 0.5) * 0.7 + 0.3;
+        out = V(ux, 0, uz);
+        const off = Math.max(half + 0.3, coreR(p) + (a.rad ?? 0.5) * 0.7 + 0.3);
         const bx = p.pos.x + ux * off, bz = front(bx, gy + 1, p.pos.z + uz * off);
         base = V(bx, T.heightAt(bx, bz), bz);
         if (!sp.perchSwim && !dryAt(p.pos.x, p.pos.z)) return null;      // a plant standing in the water
-        // up the stem to the height of the leaf, then out along it
-        const sz = front(p.pos.x, gy + 1, p.pos.z);
-        path = [base, V(p.pos.x, gy + 0.3, sz), V(p.pos.x, Math.max(gy + 0.3, top.y - 0.4), front(p.pos.x, top.y, sz)), top];
+        path = [base];
+        if (stalk) {
+          const sx = p.pos.x + ux * 0.3, sz = Math.max(p.pos.z + uz * 0.3, W.wall.zAt(p.pos.x, gy + 1) + 0.2), q = V(sx, top.y - 0.4, sz);
+          q.n = out.clone(); path.push(...rear(sx, sz, out).filter((v) => v.y < q.y), q);
+        } else {
+          // (from one leaf to the next, or from the ground to a leaf's edge, it hauls itself up: the line between them, belly square to it)
+          for (const q of [...this.leavesTo(p, base, top), top]) {
+            const r = path[path.length - 1], n = Math.ceil(q.distanceTo(r) / 1.4);
+            for (let i = 1; i < n; i++) path.push(r.clone().lerp(q, i / n));
+            if (q !== top) path.push(q);
+          }
+        }
+        path.push(top); top.n = (c.up ?? UP).clone();
       }
     } else {
       // Wood: from just outside its footprint on the frog's side, up its side and along its top (a ray onto it every 0.8 cm).
@@ -2997,49 +2992,78 @@ export class Animals {
       _box.setFromObject(m);
       const cx = (_box.min.x + _box.max.x) / 2, cz = (_box.min.z + _box.max.z) / 2;
       let dx = a.pos.x - cx, dz = a.pos.z - cz;
-      const dl = Math.hypot(dx, dz) || 1; dx /= dl; dz /= dl;
+      const dl = Math.hypot(dx, dz) || 1, cs = Math.cos(c.side ?? 0) / dl, sn = Math.sin(c.side ?? 0) / dl; [dx, dz] = [dx * cs + dz * sn, dz * cs - dx * sn];
+      out = V(dx, 0, dz);
       const fg = c.footGap ?? 1, rx = (_box.max.x - _box.min.x) / 2 + fg, rz = (_box.max.z - _box.min.z) / 2 + fg, k = Math.min(rx / Math.max(1e-3, Math.abs(dx)), rz / Math.max(1e-3, Math.abs(dz)));
       const bx = clamp(cx + dx * k, -TANK.w / 2 + 1.5, TANK.w / 2 - 1.5), bz = clamp(cz + dz * k, -TANK.d / 2 + 1.5, TANK.d / 2 - 1.5);
       base = V(bx, T.heightAt(bx, bz), bz);
       path = [base];
-      const n = Math.min(60, Math.max(2, Math.ceil(Math.hypot(top.x - bx, top.z - bz) / 0.8)));
+      const far = Math.hypot(top.x - bx, top.z - bz), n = Math.min(60, Math.max(2, Math.ceil(far / 0.8))), ux = (top.x - bx) / Math.max(1e-3, far), uz = (top.z - bz) / Math.max(1e-3, far);
+      // A steep face of it between two heights: points ON the surface (a level ray into it from the open side `s` (1: the frog's side) every 1.2 cm of height), each
+      // with the surface's normal, so it climbs belly to the wood, not along a straight line through the air (which kept a frog on a pole up to 14 cm off it).
+      // Followed from its top down, each ray from outside the last hit and a little to either side where that finds nothing: a pole leans, a trunk widens.
+      const face = (x, z, lo, hi, s) => {
+        const side = []; let rx = x, rz = z;
+        for (let h = hi; h > lo - 1e-6; h -= 1.2) for (const w of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) {
+          _ray.set(_t.set(rx - ux * 3 * s + uz * w, h, rz - uz * 3 * s - ux * w), _d.set(ux * s, 0, uz * s));
+          const sh = _ray.intersectObject(m, false)[0];
+          if (!sh || !sh.face || sh.distance > 4.5 || sh.distance < 0.05) continue;      // (nothing there, or another limb of it further in)
+          const N = sh.face.normal.clone().transformDirection(m.matrixWorld);
+          if (N.dot(_d) > 0) N.negate();                                // (facing the frog)
+          const q = V(sh.point.x + N.x * PIECE_GAP, sh.point.y + N.y * PIECE_GAP, sh.point.z + N.z * PIECE_GAP); q.n = N; rx = sh.point.x; rz = sh.point.z;
+          if (Math.abs(N.y) < 0.85) side.push(q);                       // (a wall, not the top: that is the ray from above's)
+          break;
+        }
+        side.reverse();
+        // (a bark's or a pole's faces point every which way: the normals are averaged over the neighbours, so the frame the heading is read in does not
+        // jump from one point of the climb to the next)
+        const sm = side.map((q, k) => { const n = V(0, 0, 0); for (let j = Math.max(0, k - 2); j <= Math.min(side.length - 1, k + 2); j++) n.add(side[j].n); return n.normalize(); });
+        side.forEach((q, k) => { q.n = sm[k]; });
+        return s > 0 ? side : side.reverse();
+      };
+      // Up onto something it finds no face on (a lip, a hollow under it): it hauls itself up, along the line between, belly square to it.
+      const haul = (q) => { const r = path[path.length - 1], n = Math.ceil(q.distanceTo(r) / 1.2); for (let i = 1; i < n; i++) path.push(r.clone().lerp(q, i / n)); };
       let on = false;
-      for (let i = 1; i < n; i++) {
-        const x = lerp(bx, top.x, i / n), z = lerp(bz, top.z, i / n);
+      for (let i = 1; i <= n; i++) {
+        const x = lerp(bx, top.x, i / n), z = lerp(bz, top.z, i / n), prev = path[path.length - 1];
         _ray.set(_t.set(x, _box.max.y + 2, z), DOWN);
-        const hit = _ray.intersectObject(m, false)[0];
-        if (!hit) {
-          if (on) return why(`a gap in the wood ${(Math.hypot(x - bx, z - bz)).toFixed(1)} cm from its foot, ${(Math.hypot(top.x - x, top.z - z)).toFixed(1)} cm short of the top`);   // a gap in the wood
+        let hit = i < n ? _ray.intersectObject(m, false)[0] : null;
+        const buried = hit && hit.point.y < floor(x, z) + 0.15; if (buried) hit = null;      // (the piece runs under the soil here: it walks on the soil)
+        if (i < n && !hit) {
+          if (on && !buried) return why(`a gap in the wood ${(Math.hypot(x - bx, z - bz)).toFixed(1)} cm from its foot, ${(Math.hypot(top.x - x, top.z - z)).toFixed(1)} cm short of the top`);   // a gap in the wood
           if (!sp.perchSwim && !dryAt(x, z)) return why('water before the wood');   // water before the wood (a floating log)
+          const q = V(x, T.heightAt(x, z), z); q.ground = true; q.n = T.normalAt(x, z); path.push(q);      // (over the ground to it, as the ground lies)
           continue;
         }
-        const y = hit.point.y + PIECE_GAP;
+        const y = hit ? hit.point.y + PIECE_GAP : top.y;
         if (!on) {
-          on = true; const g = Math.max(T.heightAt(x, z), path[path.length - 1].y);
-          // Up its side: the points ON the surface (a ray into it from the frog's side every 1.2 cm of height), each with the surface's normal, so it climbs
-          // belly to the wood, not along a straight line from the foot to the top through the air (which kept a frog on a pole up to 14 cm off it).
-          const ux = (top.x - bx) / Math.max(1e-3, Math.hypot(top.x - bx, top.z - bz)), uz = (top.z - bz) / Math.max(1e-3, Math.hypot(top.x - bx, top.z - bz));
-          const side = [];
-          for (let h = g + 0.6; h < y - 0.4; h += 1.2) {
-            _ray.set(_t.set(x - ux * 3, h, z - uz * 3), _d.set(ux, 0, uz));
-            const sh = _ray.intersectObject(m, false)[0];
-            if (!sh || !sh.face) continue;
-            const N = sh.face.normal.clone().transformDirection(m.matrixWorld);
-            if (N.dot(_d) > 0) N.negate();                                // (facing the frog)
-            const q = V(sh.point.x + N.x * PIECE_GAP, sh.point.y + N.y * PIECE_GAP, sh.point.z + N.z * PIECE_GAP); q.n = N;
-            if (Math.abs(N.y) < 0.85) side.push(q);                       // (a wall, not the top: that is the ray from above's)
+          on = true; const g = Math.max(T.heightAt(x, z), sp.perchSwim ? floor(x, z) : -Infinity), side = face(x, z, g + Math.min(half, 0.6 + (y - g) * 0.5), y - 0.4, 1);
+          // (a hold lower than the ground it comes from, the wood lies in a hollow or by a bank, is none)
+          while (side.length && side[0].y < Math.max(floor(side[0].x + side[0].n.x * half, side[0].z + side[0].n.z * half), floor(side[0].x + side[0].n.x * 0.4, side[0].z + side[0].n.z * 0.4)) + 0.4) side.shift();
+          // (rearing up against it from the ground, its foot as far out as its body needs where it can stand there; a low one it just steps up onto)
+          if (side.length >= 2) {
+            const q0 = side[0], N = V(q0.n.x, 0, q0.n.z).normalize(), fx = q0.x + N.x * (half + 0.3), fz = q0.z + N.z * (half + 0.3);
+            const near = Math.hypot(base.x - q0.x, base.z - q0.z) < half + 3;
+            if (near && this.okFor(medium, fx, fz, 99, (a.rad ?? 0.5) * 0.9 + 0.1, 0, a) && !this.cliffAt(fx, fz)) { base = V(fx, T.heightAt(fx, fz), fz); path = [base]; }
+            const reach = Math.min(half, Math.max(0.5, Math.hypot(base.x - q0.x, base.z - q0.z)));
+            path = path.filter((q) => q === base || Math.hypot(q.x - q0.x, q.z - q0.z) > reach + 0.3);
+            if (q0.y - g > half * 1.3) return why(`nothing to hold on to for the first ${(q0.y - g).toFixed(1)} cm`);
+            path.push(...rear(q0.x, q0.z, N, q0.y, reach).slice(0, -1), ...side);
+          } else if (y - g > 0.9) {
+            const R = clamp((y - g) * 0.8, 0.5, half);
+            path = path.filter((q) => q === base || Math.hypot(q.x - x, q.z - z) > R); haul(V(x, y, z));
           }
-          // (a bark's or a pole's faces point every which way: the normals are averaged over the neighbours, so the frame the heading is read in does not
-          // jump from one point of the climb to the next)
-          const sm = side.map((q, k) => { const n = V(0, 0, 0); for (let j = Math.max(0, k - 2); j <= Math.min(side.length - 1, k + 2); j++) n.add(side[j].n); return n.normalize(); });
-          side.forEach((q, k) => { q.n = sm[k]; });
-          if (side.length >= 2) path.push(...side); else path.push(V(x, g, z));
+        } else if (Math.abs(y - prev.y) > 1.4) {
+          const up = y > prev.y, side = face(up ? x : prev.x, up ? z : prev.z, Math.min(y, prev.y) + 0.6, Math.max(y, prev.y) - 0.4, up ? 1 : -1); if (side.length) path.push(...side); else haul(V(x, y, z));
         }
-        path.push(V(x, y, z));
+        if (!hit) break;
+        const q = V(x, y, z); q.n = hit.face.normal.clone().transformDirection(m.matrixWorld); if (q.n.y < 0) q.n.negate(); path.push(q);
       }
-      if (!on) path.push(V(top.x, Math.max(T.heightAt(top.x, top.z), base.y), top.z));
       path.push(top);
     }
+    base.ground = true; base.n = T.normalAt(base.x, base.z);
+    if (this.cliffAt(base.x, base.z)) return why('the foot of the climb is a cliff');
+    if (c.piece) for (let i = 1; i < path.length; i++) if (path[i].distanceTo(path[i - 1]) > Math.max(3.5, half * 1.2)) return why(`nothing to hold on to for ${path[i].distanceTo(path[i - 1]).toFixed(1)} cm of the way`);
     // The foot, and the straight way to it from here.
     const rb = (a.rad ?? 0.5) * 0.9 + 0.1;                              // (clear of the background by its body, as clearOfWall keeps it)
     if (!this.okFor(medium, base.x, base.z, 99, rb, 0, a)) return why(`the foot of the climb (${base.x.toFixed(1)}, ${base.z.toFixed(1)}) cannot be stood on`);
@@ -3050,12 +3074,41 @@ export class Animals {
       if (!sp.perchSwim) return why('part of the way up is under water');
       q.y = Math.max(q.y, s - 0.35 * sp.size);
     }
+    dressRoute(path, out, V3, Math.max(1.2, half * 0.6));
     const d = Math.hypot(base.x - a.pos.x, base.z - a.pos.z), n = Math.ceil(d / 0.8);
     for (let i = 1; i < n; i++) if (!this.okFor(medium, lerp(a.pos.x, base.x, i / n), lerp(a.pos.z, base.z, i / n), 99, rb, 0, a)) return why(`the way from here to the foot is blocked ${(i / n * d).toFixed(1)} cm along`);
     // Room for its body at every point of the climb, out from the surface it clings to (the spatial contract: Occupancy.roomAlong; a frog
     // went up a log's side under a second log, its body in the wood)
     if (this.avoid) for (const q of path) if (!this.occ.roomAlong(q.x, q.y, q.z, q.n ?? UP, a, c.piece ?? null)) return why(`no room for its body ${(q.y - base.y).toFixed(1)} cm up the climb`);
-    return { p: top, plant: c.plant ?? null, piece: c.piece ?? null, glassN: c.glassN ?? null, glassYaw: c.glassYaw ?? 0, up: c.up ?? null, base, path };
+    let dip = 0, len = 0; for (let i = 1; i < path.length; i++) { len += path[i].distanceTo(path[i - 1]); if (!path[i].ground) dip += Math.max(0, path[i - 1].y - path[i].y - 0.05); }
+    return { cost: len + 3 * dip + d, dip, p: top, plant: c.plant ?? null, piece: c.piece ?? null, glassN: c.glassN ?? null, glassYaw: c.glassYaw ?? 0, up: c.up ?? null, base, path };
+  }
+
+  // Where a belly lies on the background at (x, y): the plane through the relief over the body's own size, moved out until its corners are on it (as
+  // wallFrame does for a gecko), so the way up it is not rocked by every bump. The point, with its normal `n`.
+  reliefAt(x, y, half) {
+    const Wl = this.world.wall, h = half * 0.7, z = (i, j) => Wl.zAt(clamp(x + i * h, -TANK.w / 2, TANK.w / 2), Math.max(0, y + j * h));
+    let gx = 0, gy = 0, mean = 0; const S = [];
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const v = z(i, j); S.push([i, j, v]); mean += v / 9; gx += i * v / 6 / h; gy += j * v / 6 / h; }
+    let lift = 0; for (const [i, j, v] of S) lift = Math.max(lift, v - (mean + (gx * i + gy * j) * h));
+    const q = V(x, y, mean + lift * 0.7 + PIECE_GAP); q.n = V(-gx, -gy, 1).normalize();
+    return q;
+  }
+
+  // The leaves of a plant from the ground at `from` in to `top`, as they lie under the way: a ray down onto them every 0.8 cm (never back down to a lower one).
+  leavesTo(p, from, top) {
+    const PL = this.world.plants, im = PL.meshes?.[PL.key(p)], pts = [];
+    if (!im || p.index == null) return pts;
+    im.getMatrixAt(p.index, _pm.matrixWorld); _pm.geometry = im.geometry;
+    const d = Math.hypot(top.x - from.x, top.z - from.z), n = Math.ceil(d / 0.8); let y = from.y;
+    for (let i = 1; i < n; i++) {
+      const x = lerp(from.x, top.x, i / n), z = lerp(from.z, top.z, i / n);
+      _ray.set(_t.set(x, top.y + 0.6, z), DOWN);
+      const hit = _ray.intersectObject(_pm, false)[0];
+      if (!hit || hit.point.y < Math.max(y, this.world.terrain.heightAt(x, z) + 0.3)) continue;
+      y = Math.min(top.y, hit.point.y + PIECE_GAP); pts.push(V(x, y, z));
+    }
+    return pts;
   }
 
   // A leaf to sit on: rays dropped onto the plant's mesh (its instance, at its size and lean) at a few points of its crown; the
@@ -3537,10 +3590,12 @@ export class Animals {
         // Face the way first (stepping round about the hips: turnTo), then crouch or walk. A walk or a hop sets off once the body is most of the
         // way round (TURN_GO) and the rest of the turn is made as it goes (in the crouch, in the take-off's twist, along the walk): it used to
         // turn through the whole angle on the spot first, 98% of all a frog's turning (the test lab's measure), then go straight.
-        this.turnTo(a, sp, a.faceTo, dtS, 10);
+        const limb = this.limbTurner(a, sp), done = limb && this.limbTurn(a, sp, a.faceTo, dtS);
+        if (!limb) this.turnTo(a, sp, a.faceTo, dtS, 10);
         const left = Math.abs(angDiff(a.faceTo, a.yaw));
-        if (left < (a.afterTurn === 'crouch' || a.afterTurn === 'walk' ? TURN_GO : 0.02)) {
-          if (left < 0.02) a.yaw = a.faceTo;
+        // (turning by its limbs it walks on out of the turn, but comes all the way round before it sits or crouches, unless it is frightened)
+        if (limb ? done || (left < TURN_GO && (a.afterTurn === 'walk' || (a.fear && a.afterTurn === 'crouch'))) : left < (a.afterTurn === 'crouch' || a.afterTurn === 'walk' ? TURN_GO : 0.02)) {
+          if (done) a.faceTo = a.yaw; else if (left < 0.02) a.yaw = a.faceTo;
           this.planFollowsPivot(a);
           a.fs = a.afterTurn ?? 'sit';
           a.walkT = 0;
@@ -3979,8 +4034,10 @@ export class Animals {
       if (D.t > D.len) { D.ph = 'up'; D.t = 0; }
     } else {
       lean(-0.8);
-      const v = this.swimClock(a, sp, 0.8, dt);
-      if (!go(v * Math.cos(a.diveP), v * Math.sin(-a.diveP) + 0.8)) a.yaw += dt * 1.2;      // (under something: it works its way round)
+      // (under something: it works its way round, by its legs (util/swimturn.js), until the way up is clear)
+      const v = this.swimClock(a, sp, 0.8, dt, 0, false, D.under ? { spin: 1, spinErr: 1.5, spinHz: spinHz(0.8) } : undefined), run = !!a.sw?.sp?.run;
+      if (run || D.under) a.yaw += swimMotion(a.sw, swimProfile(a.sp), run ? { intent: 'spin', dir: a.sw.sp.dir } : {}, dt).dyaw;
+      D.under = !go(run ? 0 : v * Math.cos(a.diveP), v * Math.sin(-a.diveP) + 0.8);
       if (a.pos.y >= top - 0.02 || D.t > 40) { a.pos.y = Math.max(top, ground); a.dive = null; a.floating = true; a.roam = true; a.timer = 8 + rand() * 15; a.shore = V(a.pos.x + Math.sin(a.yaw) * 2, 0, a.pos.z + Math.cos(a.yaw) * 2); return false; }
     }
     return true;
@@ -4080,23 +4137,33 @@ export class Animals {
       // (it swims up until its snout touches the pane, then goes up it belly to the glass)
       const ground = Math.max(T.heightAt(gx + N.x * 0.3, gz + N.z * 0.3), s), r0 = bb.z1 + 0.35;
       const path = [V(sx + N.x * r0, s - 0.35 * sp.size, sz + N.z * r0), V(sx, top, sz), V(gx, top, gz), V(gx, ground + 0.6, gz), V(fx, fy, fz)];
-      return { path, glassN: N, glassTo: 3, cost: o * 0.4, kind: 'glass' };
+      return { path, glassN: N, cost: o * 0.4, kind: 'glass' };
     }
     return null;
   }
 
   // Takes hold at the foot of the way out it swam for (a.exit) and climbs out along it (perchFrog, phase 'up', flagged `exit`).
   startExit(a, sp) {
-    const ex = a.exit;
-    a.perch = { ph: 'up', exit: ex.kind, i: 1, path: [a.pos.clone(), ...ex.path], top: ex.path[ex.path.length - 1], base: a.pos.clone(),
-      glassN: ex.glassN ?? null, glassYaw: ex.glassN ? clingYaw(ex.glassN) : 0, glassTo: ex.glassTo != null ? ex.glassTo + 1 : -1, plant: null, piece: null, near: Infinity, stuck: 0 };
+    const ex = a.exit, T = this.world.terrain, V3 = (x, y, z) => V(x, y, z), path = [a.pos.clone()], end = ex.path[ex.path.length - 1];
+    path[0].n = UP.clone();
+    let out;
+    if (ex.kind === 'glass') {
+      // up the pane out of the water, along it, and down onto the land by it (exitGlass: at the glass, up, along, down, the land), rearing up and letting itself down
+      const [w, up, along, , land] = ex.path, N = out = ex.glassN, bb = this.bodyBox(a, sp), half = Math.max(bb.z1, -bb.z0) + 0.15;
+      const on = (x, y, z) => { const q = V(x, y, z); q.n = N.clone(); return q; }, rise = Math.max(0.4, Math.min(half, up.y - w.y - 0.05));
+      // (from where it is: its snout touches the pane before its middle is half a body off it)
+      const dist = (a.pos.x - up.x) * N.x + (a.pos.z - up.z) * N.z, reach = clamp(dist, 0.5, half + 0.5), fx = a.pos.x - N.x * dist, fz = a.pos.z - N.z * dist;
+      path.push(...mountArc({ x: fx, y: w.y, z: fz }, N, reach, V3, { rise }), on(fx, up.y, fz));
+      if (Math.hypot(along.x - fx, along.z - fz) > 0.3) path.push(on(along.x, along.y, along.z));
+      path.push(...mountArc({ x: along.x, y: land.y, z: along.z }, N, Math.max(0.5, Math.hypot(land.x - along.x, land.z - along.z)), V3, { rise: Math.max(0.4, Math.min(half, along.y - land.y - 0.05)), down: true }));
+    } else {
+      // up the bank: the ground under it, and where that is steep, square to the way it climbs
+      out = V(a.pos.x - end.x, 0, a.pos.z - end.z).normalize();
+      for (const p of ex.path) { const q = p.clone(), g = T.normalAt(p.x, p.z); if (p.y > T.heightAt(p.x, p.z) + 0.2) q.n = UP.clone(); else if (g.y > 0.7) q.n = g; path.push(q); }
+    }
+    dressRoute(path, out, V3, 1.5);
+    a.perch = { ph: 'up', exit: ex.kind, path, top: path[path.length - 1], base: path[0], glassN: ex.glassN ?? null, glassYaw: ex.glassN ? clingYaw(ex.glassN) : 0, plant: null, piece: null, near: Infinity, stuck: 0 };
     a.swimming = false; a.floating = false; a.shore = null; a.shoreLand = null; a.exit = null; a.fs = null; a.badShore = null;
-  }
-
-  // The heading on a pane with normal N that points the frog along (dx, dy, dz) (as Animals.draw turns UP onto N, then the heading).
-  glassYawTo(N, dx, dy, dz) {
-    surfaceFrame(N.x, N.y, N.z, 0, _gf);
-    return Math.atan2(dx * _gf[3] + dy * _gf[4] + dz * _gf[5], dx * _gf[0] + dy * _gf[1] + dz * _gf[2]);
   }
 
   // Room to sit at (x, y, z) facing `yaw`: at its snout, tail and flanks no bank higher than its body (a slope it can stand on, not
@@ -4182,7 +4249,7 @@ export class Animals {
     for (const ft of S.feet) {
       const o = (fe[ft.key] ??= { T: [0, 0, 0], D: [0, 0, 1] });
       _t.set(ft.W[0] - _ps.x, ft.W[1] - _ps.y, ft.W[2] - _ps.z).applyQuaternion(inv).multiplyScalar(1 / sc); o.T[0] = _t.x; o.T[1] = _t.y; o.T[2] = _t.z;
-      _t.set(ft.D[0], ft.D[1], ft.D[2]).applyQuaternion(inv); o.D[0] = _t.x; o.D[1] = _t.y; o.D[2] = _t.z;
+      _t.set(ft.D[0], ft.D[1], ft.D[2]).applyQuaternion(inv); o.D[0] = _t.x; o.D[1] = _t.y; o.D[2] = _t.z; o.u = ft.u;      // (its share of the swing: the muscles read it, muscles.js motionOf)
     }
     _t.set(0, 1, 0).applyQuaternion(inv);
     ls.feetUp = { n: [_t.x, _t.y, _t.z], c: _ps.y - pos.y, sc }; ls.feetSit = sp.sit; ls.feet = fe;
@@ -4886,7 +4953,7 @@ export class Animals {
       if (sp.oneBody) { this.oneBodyHunt(a, sp, o, dt); return; }
       if (d > reach) return;
       const diff = angDiff(Math.atan2(tp.x - a.pos.x, tp.z - a.pos.z), a.yaw);
-      if (Math.abs(diff) < 0.6 && (a.fs === 'sit' || a.fs === 'turn' || a.fs === 'walk')) this.beginStrike(a, sp, o);
+      if (Math.abs(diff) < (this.limbTurner(a, sp) ? 0.12 : 0.6) && (a.fs === 'sit' || a.fs === 'turn' || a.fs === 'walk')) this.beginStrike(a, sp, o);
       else if (a.fs === 'sit') { a.faceTo = a.yaw + diff; a.afterTurn = 'sit'; a.fs = 'turn'; }
       return;
     }
@@ -6228,8 +6295,8 @@ export class Animals {
         const sw = frogish && a.swimming && !a.hop ? swimPose(a.sw ??= swimState(rand), swimProfile(id), { t: this.t + a.phase, ...(swimMesh ? { level: 0 } : {}) }) : null;
         // At the surface it rides the water: up and down with the ripples under it and tipped with their slope (ride).
         const rd = a.swimming && !a.hop && (frogish || sp.kind === 'newt' || sp.kind === 'axolotl') ? this.ride(a, sp, sc, dt / this.tf) : null;
-        if (a.wallMode || (a.perch?.glassN && a.perch.ph !== 'go')) {
-          // On the background (or a reed frog on the glass): belly to the wall, heading within its plane.
+        if (a.wallMode || (a.perch && a.perch.ph !== 'go' && a.normal)) {
+          // On the background, or a frog on its climb or its perch: belly to what it is on, heading within its plane.
           q.setFromUnitVectors(UP, a.normal ?? UP);
           q.multiply(tq.setFromAxisAngle(UP, a.yaw));
         } else if (a.normal && !swimming && !a.hop) {
@@ -6350,7 +6417,10 @@ export class Animals {
           leapMesh.put(_p, q, sc, 0, 0, 0, packAnim(0, 0, 0, 0, 0, 1), cam ? cam.distanceToSquared(a.pos) : 1e9, 0, 0, 0, 0, 1, 0, 0, 0, 0, st);
           if (sp.oneBody) (a.drawnAt ??= V(0, 0, 0)).copy(_p);      // (where its one body was drawn: the lab's probes look for jumps between its poses)
         } else if (climbMesh?.strokes) {
-          climbMesh.put(pos, q, sc, 0, 0, 0, packAnim(0, 0, 0, 0, 0, 1), cam ? cam.distanceToSquared(a.pos) : 1e9, 0, 0, 0, 0, 1, 0, 0, 0, 0, a.climbSt = climbPose(a.climb, a.climbSt ?? {}));
+          // (near the ground its hind legs have it under their feet: skeleton.js foldToGround)
+          const cs = a.climbSt = climbPose(a.climb, a.climbSt ?? {}), gh = (a.normal?.y ?? 1) < 0.98 ? pos.y - this.world.terrain.heightAt(pos.x, pos.z) : Infinity;
+          if (gh < 3 * sp.size * sc) { _t.set(0, 1, 0).applyQuaternion(_qs.copy(q).invert()); cs.ground = { n: [_t.x, _t.y, _t.z], d: gh / sc }; } else cs.ground = null;
+          climbMesh.put(pos, q, sc, 0, 0, 0, packAnim(0, 0, 0, 0, 0, 1), cam ? cam.distanceToSquared(a.pos) : 1e9, 0, 0, 0, 0, 1, 0, 0, 0, 0, cs);
         } else if (oneMesh?.strokes && !leapMesh) {
           // the sitting stance and the strike's lunge (util/frogstrike.js lungePose): the hind feet planted, the arms, the head on the strike's timeline, and the
           // body where they put it (root: nose up about the model's origin by the stance, tipped down about the vent and slid by the lunge; in the body's frame, scaled)

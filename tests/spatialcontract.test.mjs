@@ -137,7 +137,7 @@ test('animals.js: one predicate, the protocol, and the boundary invariant', () =
   assert.match(body('insideSolid'), /this\.occ\.canOccupy\(x, z, this\.layerUnder\(a\), a, a\.pos\.y\)/);
   assert.match(body('insideSolid'), /a\.perch && a\.perch\.ph !== 'go'\) return !!a\.normal && this\.perchInside\(a\)/);
   assert.match(body('perchInside'), /!this\.occ\.roomAlong\(/);
-  assert.match(body('perchRoute'), /this\.occ\.roomAlong\(q\.x, q\.y, q\.z, q\.n \?\? UP, a, c\.piece \?\? null\)/);
+  assert.match(body('perchWay'), /this\.occ\.roomAlong\(q\.x, q\.y, q\.z, q\.n \?\? UP, a, c\.piece \?\? null\)/);
   for (const f of ['nudge', 'outOfStems']) assert.match(body(f), /canStep|okFor\([^)]*, 0, a\)/, `${f} steps by the contract`);
   assert.match(body('canStep'), /this\.occ\.canOccupy\(x, z, this\.stepLayer\(a, x, z\), a, g\)/);
   assert.match(body('okFor'), /this\.canStep\(body, x, z\)/);

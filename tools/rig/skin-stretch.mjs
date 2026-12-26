@@ -12,7 +12,8 @@ import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { MeshoptDecoder } from 'meshoptimizer';
 import { climbState, climbPose, CRAWL } from '../../src/util/climb.js';
-import { skeletonRig, poseBones, poseStroke, footOffset, ROW_FLOATS, MUSCLE_TEXEL0 } from '../../src/render/creatures/skeleton.js';
+import { skeletonRig, poseBones, poseStroke, footOffset, ROW_FLOATS } from '../../src/render/creatures/skeleton.js';
+import { bellyTexel, bellyChannel } from '../../src/render/creatures/muscles.js';
 import { leapPose, hopLegs } from '../../src/util/gait.js';
 import { hopPlan, hopFrame, svlOf } from '../../src/util/hop.js';
 
@@ -87,7 +88,7 @@ for (const id of list) {
           for (const k of [0, 1]) {
             const slot = Math.round(MC[i * 4 + k] * 32), w = MC[i * 4 + 2 + k], R0 = MU[i * 4 + 2 + k], u = MU[i * 4 + k];
             if (!w) continue;
-            const q = (MUSCLE_TEXEL0 + slot) * 4;
+            const q = bellyTexel(slot) * 4 + bellyChannel(slot);
             d += w * R0 * ((1 + row[q]) * prof(u - row[q + 1]) - prof(u));
           }
           px += NR[i * 3] * d; py += NR[i * 3 + 1] * d; pz += NR[i * 3 + 2] * d;

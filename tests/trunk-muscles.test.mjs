@@ -1,15 +1,16 @@
 // The trunk muscles (docs/MUSCLES.md "Trunk"): the longissimus dorsi pair, one belly a side along the back from the sacrum to the skull, drawn
-// in the row's last belly texel (slot 20 in .xy, slot 21 in .zw). Checked: where they sit, that the trunk's own channels move them (a bend
+// in the slots after the hind limbs' (20 and 21, sharing a texel). Checked: where they sit, that the trunk's own channels move them (a bend
 // to one side shortens that side's strap and lengthens the other's, the nose up shortens both), the activation that goes with it, the slots.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { ANURAN_MUSCLES, anuranMuscleSet, anuranFrames, musclePathLength, visibleSlots, excitation, PAIR_SLOT } from '../src/content/anuranmuscles.js';
-import { skeletonRig, poseStroke, applyBone, ROW_FLOATS, ROW_TEXELS, MUSCLE_TEXEL0, MUSCLE_PAIR } from '../src/render/creatures/skeleton.js';
+import { ANURAN_MUSCLES, anuranMuscleSet, anuranFrames, musclePathLength, visibleSlots, excitation } from '../src/content/anuranmuscles.js';
+import { skeletonRig, poseStroke, applyBone, ROW_FLOATS, ROW_TEXELS, MUSCLE_TEXEL0, MUSCLE_TEXELS } from '../src/render/creatures/skeleton.js';
 import { motionOf, bellyRig, writeBellies, bellyTexel, bellyChannel } from '../src/render/creatures/muscles.js';
 
 const manifest = JSON.parse(fs.readFileSync(new URL('../public/assets/creatures/manifest.json', import.meta.url), 'utf8'));
 const SKELS = ['toad', 'toad.swim', 'dartfrog', 'dartfrog.swim'];                 // 17 and 18 bones, the sitting and the swimming bodies
+const PAIR_SLOT = 20;
 const LGD = ANURAN_MUSCLES.find((d) => d.id === 'LGD');
 
 // the stroke pose of a swimming body with the trunk channels set (degrees: spine yaw, pitch, twist, head yaw, pitch, twist)
@@ -21,19 +22,19 @@ function posed(skel, trunk) {
 const ID = (b, p) => p;
 const strap = (set, s) => set.find((m) => m.id === 'LGD' && m.side === s);
 
-test('the longissimus is one visible pair, in the slots the row has: 20 limb bellies, then the trunk pair', () => {
+test('the longissimus is one visible pair, after the 20 hind-limb bellies; the arms and the flanks follow it', () => {
   const slots = visibleSlots();
-  assert.equal(slots.length, 22);
+  assert.equal(slots.length, 32);
   assert.equal(slots[PAIR_SLOT], 'LGDL'); assert.equal(slots[PAIR_SLOT + 1], 'LGDR');
-  assert.equal(MUSCLE_PAIR, PAIR_SLOT);
+  assert.deepEqual(slots.slice(22), ['DELL', 'PECTL', 'TRBL', 'FDCL', 'DELR', 'PECTR', 'TRBR', 'FDCR', 'OBEL', 'OBER']);
   assert.ok(LGD.visible && LGD.trunk && LGD.drive === 'trunk');
-  assert.ok(MUSCLE_TEXEL0 + PAIR_SLOT < ROW_TEXELS, 'the pair must fit the row');
+  assert.ok(MUSCLE_TEXEL0 + MUSCLE_TEXELS <= ROW_TEXELS, 'the bellies must fit the row');
   // the limb bellies keep the slots they had before the pair (the models bound at 766f73e carry them)
   assert.deepEqual(slots.slice(0, 3), ['TRIL', 'SML', 'GRL']);
-  // a slot's place in the row: one texel a limb belly, the pair sharing the last
-  assert.equal(bellyTexel(0), MUSCLE_TEXEL0); assert.equal(bellyTexel(19), MUSCLE_TEXEL0 + 19);
-  assert.equal(bellyTexel(20), MUSCLE_TEXEL0 + 20); assert.equal(bellyTexel(21), MUSCLE_TEXEL0 + 20);
-  assert.equal(bellyChannel(20), 0); assert.equal(bellyChannel(21), 2);
+  // a slot's place in the row: two to a texel, no two in one place
+  assert.equal(bellyTexel(0), MUSCLE_TEXEL0); assert.equal(bellyTexel(20), bellyTexel(21)); assert.equal(bellyChannel(20), 0); assert.equal(bellyChannel(21), 2);
+  const at = slots.map((_, i) => bellyTexel(i) * 4 + bellyChannel(i));
+  assert.equal(new Set(at).size, slots.length); assert.ok(Math.max(...at) + 1 < ROW_TEXELS * 4);
 });
 
 test('the straps lie along the back, one each side, from the pelvis to the head, inside the body', () => {
@@ -89,16 +90,16 @@ test('the strap fires with the bend toward its side and with the back\'s extensi
   assert.deepEqual([motionOf(st, true, 'L').side, motionOf(st, true, 'R').side, motionOf(st, true, 'R').yaw, motionOf(st, true, 'R').pitch], [-1, 1, 20, -10]);
 });
 
-test('the belly state is written into the shared texel: left in .xy, right in .zw, the limb bellies untouched', () => {
+test('the belly state is written into the shared texel: left in .xy, right in .zw', () => {
   for (const k of ['toad.swim', 'toad']) {
     const sk = manifest[k].skeleton, rig = skeletonRig(sk, { legLift: 0.3, legStride: 0.35, limb: 1, muscles: true });
     assert.ok(rig?.belly, `${k}: no belly rig`);
-    assert.equal(rig.belly.items.length, 22, `${k}: bellies`);
+    assert.equal(rig.belly.items.length, 32, `${k}: bellies`);
     const row = new Float32Array(ROW_FLOATS), n = sk.bones.length, R = [], H = [];
     for (let b = 0; b < n; b++) { R.push([1, 0, 0, 0, 1, 0, 0, 0, 1]); H.push(sk.bones[b].head); }
     const head = sk.bones.map((b) => b.head);
     writeBellies(rig.belly, R, H, head, row, 0, { trunk: [0, 0, 0, 0, 0, 0], pL: 0.5, pR: 0.5 }, true);
-    const t = (MUSCLE_TEXEL0 + PAIR_SLOT) * 4;
+    const t = bellyTexel(PAIR_SLOT) * 4;
     // at rest the straps are at tone: no swell, no slide (the texel is [dR, slide, dR, slide] of the pair)
     for (let c = 0; c < 4; c++) assert.ok(Math.abs(row[t + c]) < 0.05, `${k}: texel ${PAIR_SLOT} channel ${c} = ${row[t + c]} at rest`);
   }

@@ -13,7 +13,7 @@
 //             ?noskin.
 import * as THREE from 'three/webgpu';
 import { attribute, textureLoad, ivec2, int, vec3, vec4, dot, normalize, floor, fract, sin, clamp, select } from 'three/tsl';
-import { ROW_TEXELS, ROW_FLOATS, RowAllocator, MUSCLE_TEXEL0, MUSCLE_PAIR } from './skeleton.js';
+import { ROW_TEXELS, ROW_FLOATS, RowAllocator, MUSCLE_TEXEL0 } from './skeleton.js';
 
 // on: near vertebrates drawn by their bones; swim: a frog's swimming body drawn by its stroke (at any distance: without its bones it
 // is one frozen pose); cap: rows a species' mesh may hold (more of it near the camera draw with the rig)
@@ -72,17 +72,16 @@ export function skinGeometry(geo) {
 
 // The skinned position and normal of a vertex (nodes, vertex stage): `p` and `n` in the rest pose (after the rig's breathing,
 // throat and eyes), the instance's row in anim.y. `musc`: the mesh has a muscle binding, so the bellies under the skin first push it
-// out or let it in along its normal, as their state in the instance's row says (render/creatures/muscles.js writes it: one texel a
-// belly after the bones, [dR / R0, slide, activation, 0]): the belly's profile sin²(π u) along it, swollen and slid, less the rest one.
+// out or let it in along its normal, as their state in the instance's row says (render/creatures/muscles.js writes it: two bellies
+// to a texel after the bones, [dR / R0, slide] each): the belly's profile sin²(π u) along it, swollen and slid, less the rest one.
 export function skinVertex(p, n, musc = false) {
   const sk = attribute('skin', 'vec4'), s2 = attribute('skin2', 'vec4'), row = int(attribute('iAnim', 'vec4').y);
   if (musc) {
     const mu = attribute('musc', 'vec4');
     const belly = (x, a) => {
-      // (slots 0 … MUSCLE_PAIR - 1 are a texel each, [dR / R0, slide, …]; slot MUSCLE_PAIR is the left trunk belly in the next texel's .xy and
-      // MUSCLE_PAIR + 1 the right one in its .zw: the shader reads only a belly's swell and slide, so two share a texel)
-      const slot = floor(x), u = fract(x).div(0.999), st = textureLoad(boneTexture, ivec2(int(slot).min(int(MUSCLE_PAIR)).add(MUSCLE_TEXEL0), row));
-      const hi = slot.greaterThan(MUSCLE_PAIR + 0.5), swell = select(hi, st.z, st.x), slide = select(hi, st.w, st.y);
+      // (two bellies to a texel: the even slot in its .xy, the odd one in its .zw: muscles.js bellyTexel)
+      const slot = int(floor(x)), u = fract(x).div(0.999), st = textureLoad(boneTexture, ivec2(slot.div(2).add(MUSCLE_TEXEL0), row));
+      const hi = slot.bitAnd(1).equal(1), swell = select(hi, st.z, st.x), slide = select(hi, st.w, st.y);
       const prof = (v) => { const sv = sin(clamp(v, 0, 1).mul(Math.PI)); return sv.mul(sv); };
       return a.mul(swell.add(1).mul(prof(u.sub(slide))).sub(prof(u)));
     };

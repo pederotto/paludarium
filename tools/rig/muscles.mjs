@@ -39,12 +39,13 @@ export function volumes(P, idx, owner, bones) {
 export function muscleBodies(skel, bodyMassG, W = ANURAN_WHOLE) {
   const set = anuranMuscleSet(skel), hl = bodyMassG * W.hindlimbOfBody.value / 2;      // a side
   return set.map((mu) => {
-    const mass = mu.def.seg === 'trunk' ? (bodyMassG * W.longissimus.value / 2) * mu.def.share : hl * W.segOfHindlimb[mu.def.seg] * mu.def.share;   // (the trunk's: its own share of the body, a side)
+    const sh = mu.def.sheet, tr = skel.bones.find((b) => b.name === 'spine')?.r ?? 0.5;       // (a sheet's sizes in the trunk's flesh radii)
+    const mass = sh ? 2 * sh.half * tr * sh.thick * tr * mu.L0 * RHO : mu.def.seg === 'trunk' ? (bodyMassG * W.longissimus.value / 2) * mu.def.share : mu.def.seg === 'arm' ? (bodyMassG * W.forelimb.value / 2) * mu.def.share : hl * W.segOfHindlimb[mu.def.seg] * mu.def.share;   // (the trunk's: its own share of the body, a side)
     const u = muscleUnit(mu, skel, mass, W.sigma.value);
     const pts = mu.pts.map((q) => q.p), cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(...sub(pts[i], pts[i - 1])));
     const L = cum[cum.length - 1], s0 = mu.def.belly[0] * L, s1 = mu.def.belly[1] * L;
-    return { mu, mass, unit: u, pts, cum, L, s0, s1, R: bellyRadius(mass / RHO, s1 - s0) };
+    return { mu, mass, unit: u, pts, cum, L, s0, s1, R: sh ? sh.amp * tr : bellyRadius(mass / RHO, s1 - s0), half: sh ? sh.half * tr : 0, tr, skel };      // (a sheet's R: how far the skin over it moves at a swell of 1)
   });
 }
 // The nearest point of a belly's line to p: its distance and where along the belly (0 … 1, unclamped).
@@ -61,6 +62,27 @@ function onBelly(m, p) {
 // The binding: a skin vertex takes the visible bellies of its side whose surface it lies over (distance to the belly's line less its
 // radius, within `reach` cm), the nearer ones more (`sigma`), only bellies along a bone its skin follows; weights smoothed over the
 // mesh `passes` times so neighbouring bellies blend without a seam; the two strongest kept.
+// A skin point brought onto the trunk's round by its direction from the spine: a sheet lies on the body wall, wherever a wide belly or a sagging one puts it.
+function roundTrunk(m, p) {
+  const by = (n) => m.skel.bones.find((b) => b.name === n), ax = [by('pelvis').head, by('spine').head, ...(by('spineB') ? [by('spineB').head] : []), by('head').head];
+  let c = ax[0], best = Infinity;
+  for (let i = 1; i < ax.length; i++) { const d = sub(ax[i], ax[i - 1]), t = Math.max(0, Math.min(1, dot(sub(p, ax[i - 1]), d) / (dot(d, d) || 1e-12))), q = ax[i - 1].map((v, k) => v + d[k] * t), l = Math.hypot(...sub(p, q)); if (l < best) { best = l; c = q; } }
+  return best < 1e-6 ? p : c.map((v, k) => v + ((p[k] - v) / best) * m.tr);
+}
+const LIMB = /^(arm|forearm|hand|fingers|thigh|shin|foot|toes)[LR]$/, ARM = /^(arm|forearm)[LR]$/;
+// How far a skin point p lies on the belly's own side of the arm bone it follows (0 the far side ... 1): an arm is so thin that every belly in it is near all of its skin, so
+// nearness alone cannot tell the triceps' skin from the biceps'.
+function onItsSide(m, p, own) {
+  const nm = m.skel.bones[own.main ?? -1]?.name ?? '', b = [own.main, ...own].map((i) => m.skel.bones[i]).find((x) => x && ARM.test(x.name));
+  if (nm && !LIMB.test(nm) && !['PECT', 'DEL', 'LAT'].includes(m.mu.id)) return 0;      // (what lies in the arm holds no skin of the trunk's)
+  if (!b) return 1;
+  const d = sub(b.tail, b.head), k = Math.max(0, Math.min(1, dot(sub(p, b.head), d) / (dot(d, d) || 1e-12))), c = b.head.map((h, i) => h + d[i] * k);
+  let q = null, best = Infinity;
+  for (let i = 1; i < m.pts.length; i++) { const a = m.pts[i - 1], e = sub(m.pts[i], a), t = Math.max(0, Math.min(1, dot(sub(c, a), e) / (dot(e, e) || 1e-12))), r = a.map((v, j) => v + e[j] * t), l = Math.hypot(...sub(c, r)); if (l < best) { best = l; q = r; } }
+  if (best < 0.1 * (b.r ?? 0.1)) return 1;                       // (its line runs along the bone here: no side)
+  const u = sub(p, c), v = sub(q, c), cos = dot(u, v) / (Math.hypot(...u) * Math.hypot(...v) || 1e-12), s = Math.max(0, Math.min(1, (cos + 0.15) / 0.75));
+  return s * s * (3 - 2 * s);
+}
 export function bindMuscles(P, idx, skinBones, bodies, slots, { reach = 0.12, sigma = 0.03, passes = 6 } = {}) {
   const n = P.length / 3, S = slots.length, W = new Float32Array(n * S), U = new Float32Array(n * S);
   const bySlot = slots.map((k) => bodies.find((b) => `${b.mu.id}${b.mu.side}` === k));
@@ -69,11 +91,18 @@ export function bindMuscles(P, idx, skinBones, bodies, slots, { reach = 0.12, si
     for (let s = 0; s < S; s++) {
       const m = bySlot[s];
       if (!m || !m.mu.pts.some((q) => own.has(q.bone))) continue;
-      const o = onBelly(m, p);
+      const o = onBelly(m, m.half ? roundTrunk(m, p) : p);
       if (o.u <= 0 || o.u >= 1) continue;
+      if (m.half && LIMB.test(m.skel.bones[own.main ?? [...own][0]].name)) continue;      // (the wall is the trunk's skin, not the arm's or the thigh's against it)
+      if (m.half) {                                           // (a sheet: broad, fading to its edges)
+        if (o.d < m.half) { const c = Math.cos((Math.PI / 2) * (o.d / m.half)); W[i * S + s] = c * c * Math.sin(Math.PI * o.u); U[i * S + s] = o.u; }
+        continue;
+      }
       const gap = o.d - m.R;
-      if (gap > reach) continue;
-      W[i * S + s] = Math.exp(-Math.max(0, gap) / sigma) * Math.sin(Math.PI * o.u);
+      // (an arm's bone can lie far off the middle of the arm, 0.17 cm of flesh in front of it and 0.36 behind on the dart frog: there the side decides, the distance only fades it)
+      const ar = m.mu.def.fore ? Math.max(0, ...[...own].map((b) => m.skel.bones[b]).filter((b) => ARM.test(b.name)).map((b) => b.r ?? 0.1)) : 0, rc = ar ? 1.8 * ar : reach, sg = ar ? 0.8 * ar : sigma;
+      if (gap > rc) continue;
+      W[i * S + s] = Math.exp(-Math.max(0, gap) / sg) * Math.sin(Math.PI * o.u) * (m.mu.def.fore ? onItsSide(m, p, own) : 1);
       U[i * S + s] = o.u;
     }
   }
@@ -131,7 +160,7 @@ export async function loadFrog(io, man, id) {
     const w0 = SK[i * 4 + 2], bs = [SK[i * 4], SK[i * 4 + 1], ...(SX ? [SX[i * 4], SX[i * 4 + 1]] : [])].map((x) => Math.round(x * 32));
     const ws = SX ? [w0, Math.max(0, 1 - w0 - SX[i * 4 + 2] - SX[i * 4 + 3]), SX[i * 4 + 2], SX[i * 4 + 3]] : [w0, 1 - w0];
     let best = 0; for (let k = 1; k < ws.length; k++) if (ws[k] > ws[best]) best = k;
-    owner[i] = bs[best]; skinBones[i] = new Set(bs.filter((b, k) => ws[k] >= 0.15));
+    owner[i] = bs[best]; skinBones[i] = new Set(bs.filter((b, k) => ws[k] >= 0.15)); skinBones[i].main = bs[best];
   }
   const { V, per } = volumes(P, idx, owner, skel.bones);
   const BM = V * ANURAN_WHOLE.density.value, bodies = muscleBodies(skel, BM);
@@ -143,6 +172,12 @@ export async function loadFrog(io, man, id) {
     // two estimates of the segment's volume: the fan over the skin the bone owns (low where the scan fuses the leg to the body) and
     // the capsule of the bone's measured flesh radius
     segs.push({ seg, side: s, muscle: mv, fan: sv, capsule: cap });
+  }
+  // (the arms: what lies along the upper arm, the triceps, half the deltoid and the biceps' belly end, and the whole of the forearm's muscles, against each bone's capsule)
+  for (const s of ['L', 'R']) for (const [seg, bn, part] of [['arm', 'arm', { TRB: 1, DEL: 0.5, CRAD: 0.5 }], ['forearm', 'forearm', { FDC: 1, EDC: 1 }]]) {
+    const bone = skel.bones.find((x) => x.name === bn + s); if (!bone) continue;
+    const mv = bodies.filter((b) => b.mu.side === s && part[b.mu.id]).reduce((t, b) => t + (b.mass / RHO) * part[b.mu.id], 0);
+    segs.push({ seg, side: s, muscle: mv, fan: per[skel.bones.indexOf(bone)], capsule: Math.PI * bone.r ** 2 * Math.hypot(...sub(bone.tail, bone.head)) });
   }
   return { doc, prim, P, idx, n, skinBones, skel, file, V, BM, bodies, segs };
 }

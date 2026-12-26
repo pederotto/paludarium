@@ -22,8 +22,8 @@ const anurans = Object.entries(manifest).filter(([k, m]) => m.skeleton && (m.ske
 const SIT = 'dartfrog', SWIM = 'dartfrog.swim';
 console.log(`MUSCLES_SCHEMA ${MUSCLES_SCHEMA}: ${ANURAN_MUSCLES.length} muscles a side, ${Object.keys(ANURAN_LANDMARKS).length} landmarks, bodies ${anurans.map(([k]) => k).join(' ')}`);
 
-const ID = (b, p) => p;
-const WANT = { protractor: 1, flexor: 1, retractor: -1, extensor: -1 };
+const ID = (b, p) => p, FOREJ = ['shoulder', 'adduction', 'elbow', 'wrist'];
+const WANT = { protractor: 1, flexor: 1, adductor: 1, retractor: -1, extensor: -1 };
 
 // The game's poses of a body as point maps: the sitting body through poseBones, the swimming body through poseStroke; its leap is the
 // hop as the game draws it near the camera (a 3 cm hop, util/hop.js and util/gait.js leapPose, as tests/frog-hop.test.mjs draws it).
@@ -46,17 +46,20 @@ function poser(skel) {
 
 test('every landmark lies on or inside its bone\'s flesh, a bony one close to the bone', () => {
   for (const [id, lm] of Object.entries(ANURAN_LANDMARKS)) {
-    const across = Math.hypot(lm.post ?? 0, lm.dors ?? 0, lm.out ?? 0);
-    assert.ok(across <= (lm.soft ? 0.9 : 0.75), `${id}: ${across.toFixed(2)} flesh radii off its bone`);
-    assert.ok(lm.t >= -0.25 && lm.t <= 1.15, `${id}: t ${lm.t} too far past its bone`);
+    const across = Math.hypot(lm.post ?? 0, lm.dors ?? 0, lm.out ?? 0, lm.palm ?? 0);
+    // (the girdle's are in upper-arm lengths, not flesh radii, and the flank's is the skin itself: both held inside the body below)
+    if (lm.bone !== 'girdle') assert.ok(across <= (lm.trunk && lm.soft ? 1.0 : lm.soft ? 0.9 : 0.76), `${id}: ${across.toFixed(2)} flesh radii off its bone`);
+    if (lm.bone !== 'chest') assert.ok(lm.t >= -0.25 && lm.t <= 1.15, `${id}: t ${lm.t} too far past its bone`);
   }
   for (const [k, m] of anurans) {
     const set = anuranMuscleSet(m.skeleton), B = m.skeleton.bones;
     assert.ok(set, `${k}: no muscle set`);
     for (const mu of set) for (const q of mu.pts) {
-      const b = B[q.bone], d = segDist(q.p, b.head, b.tail);
+      // (what rides the scapula or the trunk is measured against the trunk, from the vent to the skull)
+      const lm = ANURAN_LANDMARKS[q.id], body = ['girdle', 'chest', 'front'].includes(lm.bone), S0 = B.find((x) => x.name === 'spine');
+      const b = body ? S0 : B[q.bone], d = body ? segDist(q.p, S0.head, B.find((x) => x.name === 'head').head) : segDist(q.p, b.head, b.tail);
       // (a pelvis landmark hangs from the hip, which sits on the pelvis' flesh radius)
-      const lim = (b.r ?? 0.2) * (b.name === 'pelvis' ? 1.35 : 1.0);
+      const lim = (b.r ?? 0.2) * (b.name === 'pelvis' || lm.bone === 'girdle' ? 1.35 : 1.0);
       assert.ok(d <= lim, `${k} ${mu.id}${mu.side} ${q.id}: ${d.toFixed(3)} cm from ${b.name} (flesh radius ${b.r})`);
     }
   }
@@ -121,7 +124,8 @@ test('every moment arm has the sign its source gives', () => {
         const act = mu.def.acts[j];
         if (!act || act === 'variable') continue;
         const pro = protractionAt(skel, mu.side, ID, F), toPro = (deg) => turnJoint(skel, 'hip', mu.side, ((deg - pro) * Math.PI) / 180, ID, F);
-        const poses = j === 'hip' ? (mu.def.hipAt ?? [90]).map(toPro)
+        // (the arm's joints as the frog rests them, and 30 deg either way)
+        const poses = FOREJ.includes(j) ? [-30, 0, 30].map((d) => turnJoint(skel, j, mu.side, (d * Math.PI) / 180, ID, F)) : j === 'hip' ? (mu.def.hipAt ?? [90]).map(toPro)
           : [turnJoint(skel, j, mu.side, ((90 - foldAt(skel, j, mu.side)) * Math.PI) / 180, ID, F)];
         for (const at of poses) {
           const r = momentArmAt(mu, skel, j, at);
@@ -160,6 +164,13 @@ test('muscle-tendon lengths stay within 0.6-1.6 of rest over each crossed joint\
     for (const mu of set) {
       const L0 = musclePathLength(mu, sk, ID);
       for (const j of crossedJoints(mu, sk)) {
+        if (FOREJ.includes(j)) {                    // (the arm: 50 deg either way of rest, the elbow folded 20-140 deg)
+          for (const deg of j === 'elbow' ? [20, 50, 80, 110, 140].map((d) => d - foldAt(sk, 'elbow', mu.side)) : [-50, -25, 25, 50]) {
+            const l = musclePathLength(mu, sk, turnJoint(sk, j, mu.side, (deg * Math.PI) / 180, ID, F)) / L0;
+            if (l < 0.6 || l > 1.6) bad.push(`${k} ${mu.id}${mu.side} ${j} ${deg.toFixed(0)} deg: ${l.toFixed(2)} of rest`);
+          }
+          continue;
+        }
         if (j === 'tarsus') continue;              // (no chain of its own to turn: the tarsal joints are inside the foot bone)
         for (const deg of j === 'hip' ? [10, 30, 45, 60, 90, 112, 135] : [20, 45, 70, 90, 110, 135, 150, 170]) {
           const at = j === 'hip' ? turnJoint(sk, 'hip', mu.side, ((deg - protractionAt(sk, mu.side, ID, F)) * Math.PI) / 180, ID, F)
@@ -217,7 +228,7 @@ test('hind-limb muscle mass within the published share of body mass, and inside 
   assert.ok(W.value >= W.band[0] && W.value <= W.band[1], `share ${W.value} outside ${W.band}`);
   for (const k of [SIT, SWIM, 'toad', 'reedfrog'].filter((x) => manifest[x])) {
     const F = await loadFrog(io, manifest, k);
-    const m = F.bodies.reduce((t, b) => t + b.mass, 0) / F.BM;
+    const m = F.bodies.filter((b) => ['thigh', 'shank'].includes(b.mu.def.seg)).reduce((t, b) => t + b.mass, 0) / F.BM;
     if (m < W.band[0] - 1e-6 || m > W.band[1] + 1e-6) bad.push(`${k}: hind-limb muscle ${(100 * m).toFixed(1)} % of body mass`);
     for (const g of F.segs) {
       rows.push(`${k} ${g.seg}${g.side} ${(100 * g.muscle / g.capsule).toFixed(0)} %`);

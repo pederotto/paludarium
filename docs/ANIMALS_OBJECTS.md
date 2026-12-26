@@ -40,6 +40,17 @@ found and where it is judged; the rule for frogs in `CLAUDE.md` (a frog moves on
 - `wallNeed` also checks the drawn nose, tail and sides (once the mesh is measured), and `wallBlocks` makes the skink, crab and the herp walker refuse a step that pushes further into the
   relief: a skink's head went 0.2 cm through it and it stood there stepping in place.
 
+### 3.1 Frogs climbing by their limbs (26 Dec 2026)
+
+- A frog's climb (a stem, a leaf, the background, a piece, the pane, a bank out of the water) is a **line of contact points with their surfaces**, laid by `Animals.perchRoute` / `perchWay` and made
+  walkable by `sim/climbroute.js`: `mountArc` rears it up from where it stands, `dressRoute` gives every point its normal. `routeStep` moves it along: the advance and the yaw come out of
+  the crawl or the pulse (`util/climb.js`), nothing moves while no limb does, and only the grip pulls it toward the line (`HOLD_MAX`). `routeTurn` turns it on the spot the same way.
+- **At the foot of a wall** the crawl's hanging hind legs went down through the ground, up to the whole leg. `foldToGround` (`render/creatures/skeleton.js`) folds a hind leg toward the scanned
+  gathered pose by just as much as the room behind the body asks and lets it straighten as the body rises, so the feet stand on the ground while they push. Far from the ground and on the
+  level it changes nothing. (`tests/climb.test.mjs`; the ground is the terrain's height under the body, not the top of a stone.)
+- **The red-eyed tree frog turns on the ground by its crawl too** (`limbTurn`): its sitting body has no skeleton, so it only sits in it. Left: the last 0.12 rad it squares up in the aim of a strike.
+- Tests: `tests/climbroute.test.mjs`, `tests/bodyrule.test.mjs`. In a tank: `tools/steps/lab-climb.mjs`, `tools/steps/perch.mjs`.
+
 ## 4. Turning while walking (frogs)
 
 The frog's `turn` state used to turn through the whole angle on the spot (98% of all its turning, measured in the lab), then crouch or walk. Now a walk or a hop sets off once the body is

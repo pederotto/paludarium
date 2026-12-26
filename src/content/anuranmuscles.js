@@ -1,4 +1,4 @@
-// The frog's hind-limb muscles (docs/MUSCLES.md), the template every anuran shares: named landmarks on the 17-bone skeleton
+// The frog's limb and trunk muscles (docs/MUSCLES.md), the template every anuran shares: named landmarks on the 17-bone skeleton
 // (tools/rig/skeleton.mjs frogBones), and the muscles, or functional groups of them, as paths between those landmarks with their mass
 // share, fibres and tendon. A species overrides numbers, never the list. Every number says where it comes from (`src`) and how sure
 // it is (`tag`: measured on the species or a homologous muscle, scaled from another species or by a stated rule, or a guess).
@@ -6,6 +6,10 @@
 // Anatomy: Collings & Richards 2019, PeerJ 7:e7003, Table 2 (origins and insertions of 41 muscles, Phlyctimantis maculatus); the
 // functional groups of Leavey, Richards & Porro 2024, J Anat 245:751, Table 1; the hip actions of Collings et al. 2022, Front Bioeng
 // 10:806174, Table 6 (moment arms of a MuJoCo model of the same frog). Ids are the papers' abbreviations; a group lists its members.
+//
+// The forelimb and the flank (26 Dec 2026): attachments Ecker 1889, The Anatomy of the Frog (transl. Haslam), Section II, by paragraph, and
+// Manzano, Abdala & Herrel 2008, J Anat 213:296 (the forearm of tree frogs); when they fire: the same paper's EMG of walking tree frogs
+// (Phyllomedusa bicolor, the red-eye's subfamily, and Litoria caerulea) and, landing, the cane toad's (Gillis et al. 2010; Cox et al. 2018).
 //
 // Landmarks: on a bone of the skeleton, `t` along it (bone lengths from its head; < 0 or > 1 past its ends), then across it in that
 // bone's flesh radii (the skeleton's `r`): `post` toward the flexor side (the side the next bone folds onto: the back of the thigh,
@@ -46,6 +50,37 @@ export const ANURAN_LANDMARKS = {
   lgd_spine:       { trunk: true, bone: 'spine', t: 0.50, dors: 0.55, out: 0.45, what: 'beside the vertebral column, mid trunk' },
   lgd_spineB:      { trunk: true, optional: true, bone: 'spineB', t: 0.50, dors: 0.55, out: 0.45, what: 'beside the vertebral column, the front half of a body with the trunk in two bones' },
   lgd_occ:         { trunk: true, bone: 'head', t: 0.10, dors: 0.50, out: 0.40, what: 'back of the skull, beside the occiput' },
+  // the flank wall (the external oblique, a sheet: `sheet` below). Ecker par. 29: from the aponeurosis over the long back muscles, with a slip from the
+  // back edge of the scapula running down and back, to the linea alba round the rectus; Holmes 1906 p. 255 has its fibres run "obliquely upward and
+  // forward": both a line from high in front, over the widest part of the flank, to low behind. (`front`: the front trunk bone, spineB or the one spine; `t1` its place on the one)
+  obe_dors:        { trunk: true, bone: 'front', t: 0.60, t1: 0.80, dors: 0.45, out: 0.75, soft: true, what: 'dorsal fascia beside the long back muscles, behind the scapula' },
+  obe_flank:       { trunk: true, bone: 'spine', t: 0.40, t1: 0.25, dors: -0.05, out: 0.95, soft: true, what: 'the widest part of the flank' },
+  obe_vent:        { trunk: true, bone: 'pelvis', t: 0.62, dors: -0.60, out: 0.62, soft: true, what: 'the aponeurosis to the linea alba, beside the rectus, low on the hind flank' },
+  // the shoulder girdle: from the shoulder joint, `t` toward the head and `dors`, `out` in lengths of the upper arm (carried by the scapula when the skeleton has one)
+  clavicle:        { bone: 'girdle', t: 0.45, dors: -0.20, out: -0.50, what: 'clavicle, precoracoid and omosternum, in front of the shoulder (Ecker par. 55)' },
+  shoulder_ant:    { bone: 'girdle', t: 0.12, dors: -0.10, out: 0.00, soft: true, what: 'over the front of the shoulder joint: the deltoid and the biceps\' tendon pass round the head of the humerus' },
+  scap_post:       { bone: 'girdle', t: -0.12, dors: 0.12, out: -0.05, what: 'posterior border of the scapula at the glenoid (Ecker par. 56, the long head of the triceps)' },
+  // the chest: at the shoulder's level on the trunk's axis, `t` toward the head in upper-arm lengths, `dors` and `out` in the trunk's flesh radii
+  sternum:         { bone: 'chest', t: -0.55, dors: -0.70, out: 0.25, what: 'sternum, xiphisternum and the fascia of the rectus (Ecker par. 52: the sternal and abdominal parts as one line)' },
+  epicoracoid:     { bone: 'chest', t: 0.15, dors: -0.60, out: 0.15, what: 'episternum, omosternum and epicoracoid (Ecker par. 54)' },
+  dors_fascia:     { bone: 'chest', t: -0.95, dors: 0.60, out: 0.45, what: 'fascia dorsalis, behind the suprascapula (Ecker par. 32, 51)' },
+  // humerus (bone 'arm'): `post` the flexor side of the elbow, where the crista deltoidea stands
+  delt_crest:      { bone: 'arm', t: 0.50, post: 0.45, what: 'crista deltoidea, down the shaft (the deltoid reaches near the elbow)' },
+  pect_crest:      { bone: 'arm', t: 0.32, post: 0.40, what: 'groove beside the crista deltoidea' },
+  lat_crest:       { bone: 'arm', t: 0.28, post: 0.15, what: 'outer face of the crista deltoidea (the common tendon of latissimus and infraspinatus)' },
+  tri_shaft:       { bone: 'arm', t: 0.50, post: -0.50, what: 'behind the humerus (the inner and outer heads arise along it)' },
+  crad_groove:     { bone: 'arm', t: 0.50, post: 0.40, what: 'the groove along the crista deltoidea the sternoradialis tendon runs in' },
+  epicondyle_med:  { bone: 'arm', t: 0.95, post: 0.15, what: 'epicondylus medialis: the common flexor origin' },
+  epicondyle_lat:  { bone: 'arm', t: 0.95, post: -0.05, what: 'epicondylus lateralis: the common extensor origin' },
+  // radio-ulna (bone 'forearm'): `post` the side that faces the upper arm, `palm` the palm's side
+  olecranon:       { bone: 'forearm', t: 0.05, post: -0.45, what: 'proximal radio-ulna, over the back of the elbow' },
+  radius_prox:     { bone: 'forearm', t: 0.12, post: 0.35, what: 'proximal radius' },
+  forearm_flex:    { bone: 'forearm', t: 0.40, palm: 0.50, what: 'the middle of the forearm, palm side' },
+  forearm_ext:     { bone: 'forearm', t: 0.40, palm: -0.50, what: 'the middle of the forearm, back of the hand side' },
+  wrist_flex:      { bone: 'forearm', t: 0.94, palm: 0.40, what: 'the wrist, palm side' },
+  wrist_ext:       { bone: 'forearm', t: 0.94, palm: -0.40, what: 'the wrist, back of the hand side' },
+  palm_apo:        { bone: 'hand', t: 0.25, palm: 0.40, soft: true, what: 'aponeurosis palmaris and the finger tendons' },
+  hand_dors:       { bone: 'hand', t: 0.25, palm: -0.40, soft: true, what: 'the aponeurosis on the back of the hand' },
   // femur (bone 'thigh')
   femur_prox:      { bone: 'thigh', t: 0.12, post: 0.15, what: 'proximal femur' },
   troch_post:      { bone: 'thigh', t: 0.03, post: 0.45, dors: 0.05, soft: true, what: 'behind the femoral head: the short retractors pass round it' },
@@ -166,12 +201,50 @@ export const ANURAN_MUSCLES = [
     path: ['knee_ant', 'tib_prox_ant', 'tib_dist_lat'], wraps: { knee: 'ant' }, belly: [0.08, 0.9], seg: 'shank', share: 0.13,
     fibre: { lf: 0.6, alpha: 10, ln0: 0.95 }, e0: 0.04, acts: { knee: 'extensor' },
     actSrc: 'knee (shank): Leavey 2024 Table 1', visible: true, num: G('') },
-  // the trunk (one pair, packed in the row's last belly texel: visibleSlots, PAIR_SLOT)
+  // the trunk (the longissimus pair)
   { id: 'LGD', trunk: true, drive: 'trunk', members: ['LD'], name: 'longissimus dorsi (epaxial: the strap along the back, sacrum to skull)',
     path: ['lgd_sacrum', 'lgd_spine', 'lgd_spineB', 'lgd_occ'], belly: [0.08, 0.92], seg: 'trunk', share: 1,
     fibre: { lf: 0.5, alpha: 0, ln0: 1.0 }, e0: 0.04, acts: { spine: 'extensor; on one side, lateral flexor toward that side' },
     actSrc: 'where it lies and what it does: the muscular-system plate of the edible frog (Hogya, refs/frog-muscles-1006); the rest is a guess', visible: true,
     num: G('mass share, fibres and tendon: no number found; unilateral it bends the trunk toward its side, both extend it') },
+  // the shoulder and the forelimb (26 Dec 2026). Drives: 'reach' carries the arm forward through its swing, 'pull' draws the body up to the planted hand, 'prop' holds
+  // the elbow open under load, 'grip' closes the hand, 'draw' bends the elbow, 'open' spreads it (foreExcitation)
+  { id: 'DEL', fore: true, drive: 'reach', members: ['DEL_SC', 'DEL_CL', 'DEL_EP'], name: 'deltoideus (scapular, clavicular and episternal parts)',
+    path: ['clavicle', 'shoulder_ant', 'delt_crest'], belly: [0.05, 0.95], seg: 'arm', share: 0.17,
+    fibre: { lf: 0.75, alpha: 0, ln0: 1.0 }, e0: 0.04, acts: { shoulder: 'protractor' },
+    actSrc: 'Ecker 1889 par. 55 ("draws the limb forwards"); its main burst is in the swing (Manzano 2008 Fig 7)', visible: true, num: G('share, fibres') },
+  { id: 'PECT', fore: true, drive: 'pull', members: ['PEC_EP', 'PEC_ST', 'PEC_AB'], name: 'pectoralis (epicoracoid, sternal and abdominal parts)',
+    path: ['sternum', 'pect_crest'], belly: [0.04, 0.92], seg: 'arm', share: 0.27,
+    fibre: { lf: 0.75, alpha: 0, ln0: 1.05 }, e0: 0.04, acts: { adduction: 'adductor' },
+    actSrc: 'Ecker 1889 par. 52 (draws the arms "downwards and towards each other"); most active after the hands touch down (cane toad, Akella & Gillis, SICB abstract)', visible: true, num: G('share, fibres') },
+  { id: 'TRB', fore: true, drive: 'prop', members: ['TRB', 'ANC', 'SUBANC'], name: 'triceps brachii with the anconei',
+    path: ['scap_post', 'tri_shaft', 'olecranon'], wraps: { elbow: 'ant' }, belly: [0.05, 0.85], seg: 'arm', share: 0.22,
+    fibre: { lf: 0.5, alpha: 15, ln0: 1.05 }, e0: 0.04, acts: { elbow: 'extensor' },
+    actSrc: 'Ecker 1889 par. 56, 65-66 (the anconei extend the forearm and assist the triceps); active through contact (Manzano 2008 Fig 6)', visible: true, num: G('share, fibres') },
+  { id: 'FDC', fore: true, drive: 'grip', members: ['FDCL', 'FCR', 'PALM_PROF'], name: 'forearm flexors: flexor digitorum communis longus, flexor carpi radialis, palmaris profundus',
+    path: ['epicondyle_med', 'forearm_flex', 'wrist_flex', 'palm_apo'], wraps: { wrist: 'palm' }, belly: [0.05, 0.62], seg: 'arm', share: 0.13,
+    fibre: { lf: 0.6, alpha: 10, ln0: 1.0 }, e0: 0.04, acts: { wrist: 'flexor' },
+    actSrc: 'Manzano 2008 (the flexors close the hand; active from about 50 ms after contact to 200-300 ms before the swing)', visible: true, num: G('share, fibres') },
+  { id: 'LAT', fore: true, drive: 'pull', members: ['LD', 'INFRASP'], name: 'latissimus dorsi and infraspinatus (dorsalis scapulae)',
+    path: ['dors_fascia', 'lat_crest'], belly: [0.05, 0.85], seg: 'arm', share: 0.11,
+    fibre: { lf: 0.8, alpha: 0, ln0: 1.0 }, e0: 0.04, acts: { shoulder: 'retractor' },
+    actSrc: 'attachments Ecker 1889 par. 32, 51; no action stated there: retraction read from its line (from behind the shoulder): a guess', visible: false, num: G('share, fibres') },
+  { id: 'CRAD', fore: true, drive: 'draw', members: ['CRAD'], name: 'coracoradialis (sternoradialis: the frog\'s biceps)',
+    path: ['epicoracoid', 'shoulder_ant', 'crad_groove', 'radius_prox'], belly: [0.03, 0.5], seg: 'arm', share: 0.06,
+    fibre: { lf: 0.9, alpha: 0, ln0: 1.0 }, e0: 0.05, acts: { elbow: 'flexor' },
+    actSrc: 'Ecker 1889 par. 54 ("a powerful flexor of the forearm"); its long tendon in the groove', visible: false, num: G('share, fibres') },
+  { id: 'EDC', fore: true, drive: 'open', members: ['EDCL', 'ECU'], name: 'forearm extensors: extensor digitorum communis longus, extensor carpi ulnaris',
+    path: ['epicondyle_lat', 'forearm_ext', 'wrist_ext', 'hand_dors'], belly: [0.05, 0.6], seg: 'arm', share: 0.04,
+    fibre: { lf: 0.75, alpha: 5, ln0: 0.95 }, e0: 0.04, acts: { wrist: 'extensor' },
+    actSrc: 'attachments Ecker 1889 par. 63-64, Manzano 2008 Fig 3; it spreads the hand before contact (Manzano 2008, Movement patterns)', visible: false, num: G('share, fibres') },
+  // the flank wall: a thin SHEET, not a strap. `sheet` in the trunk's flesh radii: half its width across the fibres, its thickness, and how far the skin over it moves
+  // (`amp`); a sheet keeps its width, so its thickness grows as its fibres shorten (not its square root), and under tension the wall draws in (`draw`, share of `amp`)
+  { id: 'OBE', trunk: true, flank: true, drive: 'flank', members: ['OBE', 'TRA'], name: 'obliquus externus with the transversus (the flank wall)',
+    path: ['obe_dors', 'obe_flank', 'obe_vent'], belly: [0.02, 0.98], seg: 'flank', share: 1,
+    sheet: { half: 0.85, thick: 0.05, amp: 0.12, draw: 0.5 },
+    fibre: { lf: 0.9, alpha: 0, ln0: 1.0 }, e0: 0.04, acts: { spine: 'on one side, lateral flexor toward that side; both, flexor and tightening of the wall' },
+    actSrc: 'attachments Ecker 1889 par. 29-30; "the general effect of contracting the body cavity" (Holmes 1906 p. 256, the transversus); the bending is read from its line', visible: true,
+    num: G('width, thickness and how far the wall draws in: no number found') },
 ];
 
 // The cylinders tendons wrap over (musculo.js wrapLength): at the knee the aponeurosis over the femur's condyles, at the ankle (heel) the
@@ -179,17 +252,18 @@ export const ANURAN_MUSCLES = [
 export const ANURAN_WRAPS = {
   knee: { parent: 'thigh', child: 'shin', rho: 0.3, src: 'none yet', tag: 'guess' },
   ankle: { parent: 'shin', child: 'foot', rho: 0.35, src: 'none yet', tag: 'guess' },
+  elbow: { parent: 'arm', child: 'forearm', rho: 0.35, src: 'none yet', tag: 'guess' },
+  wrist: { parent: 'forearm', child: 'hand', rho: 0.30, src: 'none yet', tag: 'guess' },
 };
 
-// The visible bellies' slots in the bone texture (render/creatures/skin.js: one texel each after the bones), left then right, in the
-// template's order, as `${id}${side}`; the bake writes each skin vertex's two slots (_MUSC), so this order is part of the schema.
-export const MAX_SLOTS = 22;                 // texels 54 ... 74 of a 75-texel row are free on an 18-bone frog (spineB): 20 limb bellies a texel each, then the trunk pair sharing the last
-export const PAIR_SLOT = 20;                 // the left trunk belly (.xy of texel 20; the right one is slot 21, its .zw): the vertex shader reads only a belly's swell and slide
+// The visible bellies' slots in the bone texture (render/creatures/skin.js), two to a texel ([swell, slide] each), as `${id}${side}`: the hind limbs' (left, then right), the
+// longissimus pair, the forelimbs' (left, right), the flank pair. The bake writes each skin vertex's two slots (_MUSC, slot / 32: no more than 32 fit), so the order is part of the
+// schema: a new muscle goes at the end, and a model bound before it keeps its slots (20 and 21 the longissimus since 6 Oct, 22-31 the arms and flanks since 26 Dec 2026).
+export const MAX_SLOTS = 32;
 export function visibleSlots(defs = ANURAN_MUSCLES) {
-  const vis = defs.filter((d) => d.visible), limb = vis.filter((d) => !d.trunk).map((d) => d.id), trunk = vis.filter((d) => d.trunk).map((d) => d.id);
-  const out = [...limb.map((i) => i + 'L'), ...limb.map((i) => i + 'R'), ...trunk.map((i) => i + 'L'), ...trunk.map((i) => i + 'R')];
-  if (limb.length * 2 > PAIR_SLOT || trunk.length > 1) throw new Error(`${limb.length} limb and ${trunk.length} trunk bellies: the row has room for ${PAIR_SLOT / 2} limb ids and one trunk id`);
-  if (trunk.length && limb.length * 2 !== PAIR_SLOT) throw new Error(`the trunk pair belongs at slot ${PAIR_SLOT}, after ${limb.length * 2} limb bellies`);
+  const vis = defs.filter((d) => d.visible), pair = (f) => ['L', 'R'].flatMap((s) => vis.filter(f).map((d) => d.id + s));
+  const out = [...pair((d) => !d.trunk && !d.fore), ...pair((d) => d.trunk && !d.flank), ...pair((d) => d.fore), ...pair((d) => d.flank)];
+  if (out.length > MAX_SLOTS) throw new Error(`${out.length} visible bellies: a skin vertex can name ${MAX_SLOTS}`);
   return out;
 }
 
@@ -201,6 +275,7 @@ export const ANURAN_WHOLE = {
   hindlimbOfBody: { value: 0.13, band: [0.13, 0.25], src: 'Roberts, Abbott & Azizi 2011, Phil Trans R Soc B 366:1488, Table 1', tag: 'scaled', note: 'hind-limb muscle mass, both legs, over body mass' },
   segOfHindlimb: { thigh: 0.58, shank: 0.42, src: 'none yet', tag: 'guess', note: 'pelvic and foot muscles not modelled yet' },
   longissimus: { value: 0.03, src: 'none yet', tag: 'guess', note: 'longissimus dorsi, both sides, over body mass (the hind limbs are 13-25 %)' },
+  forelimb: { value: 0.028, src: 'none yet', tag: 'guess', note: 'shoulder and forelimb muscle, both sides, over body mass (the hind limbs are 13-25 %): the most a dart frog\'s thin upper arm holds (tests/anuran-muscles.test.mjs)' },
   sigma: { value: 21.4, unit: 'N/cm2', src: 'Roberts, Abbott & Azizi 2011 Table 1, P0 in vitro (Osteopilus; Rana 22.7, Rhinella 20.2)', tag: 'measured', note: 'the table does not name the muscle (control/round-4.md)' },
   density: { value: 1.0, unit: 'g/cm3', src: 'none yet', tag: 'guess', note: 'the whole frog, for its mass from the scan volume' },
 };
@@ -228,6 +303,21 @@ export function anuranFrames(skel) {
     f.dors = across(UP, f.a); f.post = mul(f.dors, -1); f.outR = o[0] >= 0 ? o : mul(o, -1);
     F[n] = f;
   }
+  // The arms: `post` the elbow's flexor side on both long bones (each faces the other), `palm` the palm's side: the baked bodies lie or sit on their palms, so the hand's is the
+  // side toward the floor, and the forearm's that one carried back over the wrist. The girdle and the chest: the front trunk bone's frame at the shoulder (landmarks above).
+  F.front = F.spineB ?? F.spine;
+  for (const s of F.front ? ['L', 'R'] : []) {
+    const ar = by['arm' + s], fa = by['forearm' + s], ha = by['hand' + s], T = F.front;
+    if (!ar || !fa || !ha) continue;
+    const u = base(ar), f = base(fa), h = base(ha), out = mul(T.outR, s === 'L' ? -1 : 1), fwd = mul(T.a, 1);
+    u.post = across(f.a, u.a); f.post = across(mul(u.a, -1), f.a);
+    h.palm = across([0, -1, 0], h.a, fwd); f.palm = norm(turnOnto(h.a, f.a, h.palm)); h.post = h.palm;
+    for (const x of [u, f, h]) x.dors = norm(cross(x.a, x.post));
+    const mid = add(T.o, mul(T.a, dot(sub(u.o, T.o), T.a)));
+    F['girdle' + s] = { o: u.o, a: T.a, L: u.L, r: u.L, dors: T.dors, post: T.post, out };
+    F['chest' + s] = { o: mid, a: T.a, L: u.L, r: T.r, dors: T.dors, post: T.post, out };
+    Object.assign(F, { ['arm' + s]: u, ['forearm' + s]: f, ['hand' + s]: h });
+  }
   for (const s of ['L', 'R']) {
     const th = by['thigh' + s], sh = by['shin' + s], ft = by['foot' + s], to = by['toes' + s];
     if (!th || !sh || !ft || !to) return null;
@@ -249,11 +339,25 @@ export function anuranFrames(skel) {
   return F;
 }
 
+// v turned by the shortest arc that takes unit a onto unit b
+function turnOnto(a, b, v) {
+  const n = cross(a, b), s = len(n), c = dot(a, b);
+  return s < 1e-6 ? v : rotv(mul(n, 1 / s), Math.atan2(s, c), v);
+}
+// The bone (its name) a landmark is carried by, for side s: the girdle rides the scapula when the skeleton has one, else the front trunk bone, as the chest does.
+function boneOf(lm, s, has) {
+  const front = has('spineB') ? 'spineB' : 'spine';
+  if (lm.bone === 'front' || lm.bone === 'chest') return front;
+  if (lm.bone === 'girdle') return has('scapula' + s) ? 'scapula' + s : front;
+  return lm.bone === 'pelvis' || lm.trunk ? lm.bone : lm.bone + s;
+}
+
 // A landmark's rest position (cm) for side s ('L' or 'R') of a skeleton, from its frames.
 export function landmarkAt(skel, F, id, s, L = ANURAN_LANDMARKS) {
-  const lm = L[id];
+  let lm = L[id];
   if (!lm) throw new Error(`no landmark ${id}`);
   if (lm.trunk) {
+    if (lm.t1 != null && !F.spineB) lm = { ...lm, t: lm.t1 };        // (its place on a trunk of one bone)
     const f = F[lm.bone], out = lm.bone === 'pelvis' ? F['out' + s] : mul(f.outR, s === 'L' ? -1 : 1);
     return framePoint({ o: f.o, a: f.a, L: f.L, r: f.r, post: f.post, dors: f.dors, out }, lm);
   }
@@ -264,7 +368,8 @@ export function landmarkAt(skel, F, id, s, L = ANURAN_LANDMARKS) {
     // a hip landmark keeps the hip's height and side, then moves along the pelvis' axis and across it
     return framePoint({ o, a: fp.a, L: fp.L, r: fp.r, post: fp.post, dors: fp.dors, out }, { t: lm.t, dors: lm.dors, out: lm.at === 'axis' ? 0 : lm.out });
   }
-  return framePoint(F[lm.bone + s], lm);
+  const f = F[lm.bone + s], p = framePoint(f, lm);
+  return lm.palm ? add(p, mul(f.palm, lm.palm * f.r)) : p;
 }
 
 // The muscles of a baked anuran skeleton, both sides, in the rest pose: [{ id, side, def, pts: [{ bone (index), p (cm) }], L0 (cm) }].
@@ -274,12 +379,11 @@ export function anuranMuscleSet(skel, defs = ANURAN_MUSCLES, L = ANURAN_LANDMARK
   if (!F) return null;
   const idx = Object.fromEntries(skel.bones.map((b, i) => [b.name, i]));
   const out = [];
+  const has = (n) => idx[n] != null;
   for (const s of ['L', 'R']) {
     for (const def of defs) {
-      const pts = def.path.filter((id) => !(L[id].optional && idx[L[id].bone] == null)).map((id) => {
-        const lm = L[id];
-        return { bone: idx[lm.bone === 'pelvis' || lm.trunk ? lm.bone : lm.bone + s], p: landmarkAt(skel, F, id, s, L), id };
-      });
+      if (def.fore && !F['arm' + s]) continue;
+      const pts = def.path.filter((id) => !(L[id].optional && idx[L[id].bone] == null)).map((id) => ({ bone: idx[boneOf(L[id], s, has)], p: landmarkAt(skel, F, id, s, L), id }));
       out.push({ id: def.id, side: s, def, pts, L0: pathLength(pts.map((q) => q.p)) });
     }
   }
@@ -303,10 +407,11 @@ export function musclePathLength(m, skel, at, F = null, W = ANURAN_WRAPS, cache 
   }
   return s;
 }
-const jointOf = { thigh: 'hip', shin: 'knee', foot: 'ankle', toes: 'tarsus' };
+const jointOf = { thigh: 'hip', shin: 'knee', foot: 'ankle', toes: 'tarsus', forearm: 'elbow', hand: 'wrist' };
+const FORE_CHAIN = ['arm', 'forearm', 'hand'];
 function jointBetween(skel, b0, b1) {
   const n0 = skel.bones[b0].name.replace(/[LR]$/, ''), n1 = skel.bones[b1].name.replace(/[LR]$/, '');
-  const order = ['pelvis', 'thigh', 'shin', 'foot', 'toes'], i0 = order.indexOf(n0), i1 = order.indexOf(n1);
+  const order = FORE_CHAIN.includes(n0) ? FORE_CHAIN : ['pelvis', 'thigh', 'shin', 'foot', 'toes'], i0 = order.indexOf(n0), i1 = order.indexOf(n1);
   if (i0 < 0 || i1 < 0 || Math.abs(i1 - i0) !== 1) return null;
   return jointOf[order[Math.max(i0, i1)]];
 }
@@ -320,27 +425,39 @@ export function wrapGeom(skel, F, joint, s, at, W = ANURAN_WRAPS) {
   const ip = ix[0], ic = ix[1], fp = F[w.parent + s], fc = F[w.child + s];
   const C = at(ic, B[ic].head);
   const dirAt = (b, o, d) => sub(at(b, add(o, d)), at(b, o));       // a rest direction carried by bone b's pose
+  if (joint === 'wrist') {                      // (its axis across the forearm and the palm: a hand in line with the forearm has no fold to read it from; the tendons avoid the back of the hand)
+    const back = add(dirAt(ip, B[ic].head, mul(fp.palm, -1)), dirAt(ic, B[ic].head, mul(fc.palm, -1)));
+    return { C, n: norm(dirAt(ip, B[ic].head, norm(cross(fp.a, fp.palm)))), rho: w.rho * fp.r, inside: len(back) > 1e-6 ? norm(back) : dirAt(ip, B[ic].head, mul(fp.palm, -1)) };
+  }
   const n = norm(dirAt(ip, B[ic].head, norm(cross(fp.a, fc.a))));
   // the inside of the fold: the knee's between the thigh's back and the calf; the ankle's between the shin's front and the instep
-  const sp = joint === 'knee' ? 1 : -1;
+  const sp = joint === 'knee' || joint === 'elbow' ? 1 : -1;
   const inside = add(mul(dirAt(ip, B[ic].head, fp.post), sp), mul(dirAt(ic, B[ic].head, fc.post), sp));
   return { C, n, rho: w.rho * fp.r, inside: len(inside) > 1e-6 ? norm(inside) : mul(dirAt(ip, B[ic].head, fp.post), sp) };
 }
 
 // A pose with one joint of side s turned by `angle` (rad) more: the bones below it rotate about it. hip: protraction (about the pelvis'
 // up, + swings the knee toward the head); knee, heel: flexion (about the hinge, + folds it further). `at`: the pose to start from.
+// shoulder: protraction about the trunk's up (+ carries the elbow toward the head); adduction about the trunk's length (+ carries it down and in); elbow: flexion; wrist: + toward the palm.
 // For the tests and tools (moment arms, ranges); the game poses bones in render/creatures/skeleton.js.
 export function turnJoint(skel, joint, s, angle, at = (b, p) => p, F = anuranFrames(skel)) {
   const B = skel.bones, idx = (n) => B.findIndex((b) => b.name === n + s);
-  const chain = { hip: ['thigh', 'shin', 'foot', 'toes'], knee: ['shin', 'foot', 'toes'], ankle: ['foot', 'toes'] }[joint].map(idx);
-  const child = chain[0], parentName = { hip: 'pelvis', knee: 'thigh', ankle: 'shin' }[joint];
-  const ip = parentName === 'pelvis' ? B.findIndex((b) => b.name === 'pelvis') : idx(parentName);
+  const chain = { hip: ['thigh', 'shin', 'foot', 'toes'], knee: ['shin', 'foot', 'toes'], ankle: ['foot', 'toes'],
+    shoulder: ['arm', 'forearm', 'hand', 'fingers'], adduction: ['arm', 'forearm', 'hand', 'fingers'], elbow: ['forearm', 'hand', 'fingers'], wrist: ['hand', 'fingers'] }[joint].map(idx).filter((i) => i >= 0);
+  const child = chain[0], front = B.some((b) => b.name === 'spineB') ? 'spineB' : 'spine', parentName = { hip: 'pelvis', knee: 'thigh', ankle: 'shin', shoulder: front, adduction: front, elbow: 'arm', wrist: 'forearm' }[joint];
+  const ip = ['pelvis', front].includes(parentName) ? B.findIndex((b) => b.name === parentName) : idx(parentName);
   const C = at(child, B[child].head), dirAt = (b, d) => sub(at(b, add(B[child].head, d)), at(b, B[child].head));
   let n, sign = 1;
   if (joint === 'hip') {
     n = norm(dirAt(ip, F.pelvis.dors));
     const k = sub(at(child, B[child].tail), C), fwd = norm(dirAt(ip, F.pelvis.a));
     sign = dot(cross(n, k), fwd) >= 0 ? 1 : -1;            // + swings the knee toward the head
+  } else if (joint === 'shoulder' || joint === 'adduction') {
+    const T = F.front, k = sub(at(child, B[child].tail), C), to = norm(dirAt(ip, joint === 'shoulder' ? T.a : mul(T.dors, -1)));
+    n = norm(dirAt(ip, joint === 'shoulder' ? T.dors : T.a));
+    sign = dot(cross(n, k), to) >= 0 ? 1 : -1;
+  } else if (joint === 'wrist') {
+    const f = F['forearm' + s]; n = norm(dirAt(ip, cross(f.a, f.palm)));
   } else {
     const fp = F[parentName + s], fc = F[B[child].name];
     n = norm(dirAt(ip, cross(fp.a, fc.a)));
@@ -372,7 +489,7 @@ export function momentArmAt(m, skel, joint, at = (b, p) => p, h = 0.01) {
 // A joint's fold (deg between the parent bone and the child, 0 straight, 180 folded back) in a pose: knee, ankle (the crural-tarsal joint, the rig's heel).
 export function foldAt(skel, joint, s, at = (b, p) => p) {
   const B = skel.bones, idx = (n) => B.findIndex((b) => b.name === n + s);
-  const [pn, cn] = { knee: ['thigh', 'shin'], ankle: ['shin', 'foot'] }[joint];
+  const [pn, cn] = { knee: ['thigh', 'shin'], ankle: ['shin', 'foot'], elbow: ['arm', 'forearm'], wrist: ['forearm', 'hand'] }[joint];
   const d = (i) => norm(sub(at(i, B[i].tail), at(i, B[i].head)));
   return (Math.acos(Math.max(-1, Math.min(1, dot(d(idx(pn)), d(idx(cn)))))) * 180) / Math.PI;
 }
@@ -412,8 +529,66 @@ export function trunkExcitation(ctx) {
   const side = ctx.side ?? 1, lat = Math.min(1, Math.max(0, side * (ctx.yaw ?? 0)) / 25), ext = Math.min(1, Math.max(0, -(ctx.pitch ?? 0)) / 20);
   return Math.min(1, MOTOR.tone + 0.8 * lat + 0.5 * ext);
 }
+// The flank wall on one side: it bends the trunk toward its side with the longissimus, folds it (nose down) where the longissimus lifts it, and braces the belly while the
+// limbs load the body (`load`: the climb's and the step's stance, a launch, a landing). Read from its line and Holmes 1906; every height a guess.
+export function flankExcitation(ctx) {
+  const side = ctx.side ?? 1, lat = Math.min(1, Math.max(0, side * (ctx.yaw ?? 0)) / 25), flex = Math.min(1, Math.max(0, ctx.pitch ?? 0) / 20), t = ctx.t ?? 0;
+  const load = ctx.mode === 'climb' ? 0.3 * (ctx.amp ?? 1) : ctx.mode === 'step' || ctx.mode === 'turn' ? 0.15 * (ctx.amp ?? 1) : ctx.mode === 'walk' ? 0.12
+    : ctx.mode === 'lunge' ? 0.3 * (ctx.amp ?? 1) : ctx.mode === 'swim' ? 0.35 * bump(frac01(t), -0.02, 0.18) : ctx.mode === 'hop' || ctx.mode === 'leap' ? 0.4 * bump(t, -0.1, HOP.push) + 0.4 * bump(t, HOP.fold, 1.1) : 0;
+  return Math.min(1, MOTOR.tone + 0.6 * lat + 0.35 * flex + load);
+}
+
+// The forelimb's muscles through one arm's own cycle, `f` 0 ... 1 as the gaits count it (util/climb.js: swing to 0.25, placed by 0.30, the pull 0.30-0.80, lift-off at 1). When each
+// fires is measured on walking tree frogs (Manzano, Abdala & Herrel 2008: swing 0.29 of 0.97 s and 0.53 of 1.72 s a cycle, 0.30 of it both): the deltoid in the swing and again in the
+// stance, the triceps through contact, the hand's flexors from about 50 ms after contact to 200-300 ms before the swing, the extensors spreading the hand before contact. That the
+// pectoralis and latissimus draw the body up through the pull is read from their lines (no EMG found). How hard each fires: guesses.
+const frac01 = (t) => t - Math.floor(t);
+const EDGE = 0.05;            // (of a cycle: a muscle's activation rises and falls, it does not switch)
+const ramp = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+const bump = (t, a, b) => ramp((t - a) / EDGE) * (1 - ramp((t - b) / EDGE));       // 0 outside a ... b + EDGE, 1 between
+const cyc = (t, a, b) => bump(t, a, b) + bump(t - 1, a, b) + bump(t + 1, a, b);     // (the same on a cycle that closes)
+const ARM_CYCLE = {
+  reach: (t) => 0.85 * cyc(t, -0.03, 0.24) + 0.35 * cyc(t, 0.45, 0.65),
+  pull: (t) => cyc(t, 0.30, 0.76),
+  prop: (t) => 0.55 * cyc(t, 0.24, 0.92) + 0.15 * cyc(t, 0.05, 0.12),
+  grip: (t) => 0.9 * cyc(t, 0.33, 0.82),
+  draw: (t) => 0.4 * cyc(t, -0.02, 0.14) + 0.7 * cyc(t, 0.42, 0.78),
+  open: (t) => 0.7 * cyc(t, 0.12, 0.28) + 0.3 * cyc(t, 0.55, 0.65),
+};
+// (on the flat the arms carry and steer, the hind legs push: the pull and the grip are light)
+const LEVEL = { reach: 0.6, pull: 0.35, prop: 0.8, grip: 0.45, draw: 0.6, open: 0.6 };
+// A hop: "no muscles exhibited high levels of activity in the initial phase of takeoff", most peak in the air near touchdown (cane toad, Akella & Gillis 2011, abstract); the
+// anconeus fires for 29 ms at take-off (Duman et al. 2023) and from about 0.1 s before the hands meet the ground until into the landing (Cox et al. 2018), the pectoralis most after it.
+const ARM_HOP = {
+  reach: (t) => 0.5 * bump(t, HOP.push, 0.55) + 0.7 * bump(t, 0.62, 0.86),
+  pull: (t) => 0.9 * bump(t, HOP.fold, 1.1),
+  prop: (t) => 0.4 * bump(t, HOP.push - 0.03, HOP.push + 0.08) + 0.9 * bump(t, HOP.fold - 0.15, 1.1),
+  grip: (t) => 0.5 * bump(t, HOP.fold - 0.06, 1.1),
+  draw: (t) => 0.4 * bump(t, HOP.push, 0.35) + 0.5 * bump(t, HOP.fold - 0.1, 1.1),
+  open: (t) => 0.5 * bump(t, 0.6, HOP.fold),
+};
+// Swimming the arms sweep back over the kick's first half and are carried forward as the legs draw up (util/gait.js armOpen): the pull at the kick, the deltoid through the draw.
+const ARM_SWIM = {
+  reach: (t) => 0.5 * cyc(t, 0.58, 0.88), pull: (t) => 0.5 * cyc(t, -0.03, 0.08), prop: (t) => 0.25 * cyc(t, 0, 0.12),
+  grip: () => 0, draw: (t) => 0.3 * cyc(t, 0.6, 0.9), open: (t) => 0.2 * cyc(t, 0.6, 0.9),
+};
+export function foreExcitation(def, ctx) {
+  const k = def.drive, tone = MOTOR.tone, up = (a) => Math.min(1, tone + (1 - tone) * a), t = ctx.t ?? 0, f = frac01(ctx.f ?? t), amp = ctx.fAmp ?? ctx.amp ?? 1;
+  switch (ctx.mode) {
+    case 'climb': return up(amp * ARM_CYCLE[k](f));
+    case 'step': case 'turn': return up(amp * LEVEL[k] * ARM_CYCLE[k](f));
+    case 'walk': return ctx.f == null ? 0.2 : up(amp * LEVEL[k] * ARM_CYCLE[k](f));
+    case 'hop': case 'leap': return up(ARM_HOP[k](t));
+    case 'swim': return up(ARM_SWIM[k](f));
+    case 'lunge': return up((ctx.amp ?? 1) * (k === 'prop' ? 0.6 : k === 'pull' ? 0.4 : k === 'grip' ? 0.3 : 0));      // (the arms hold the front of the body as it tips over them)
+    default: return k === 'prop' ? up(0.08) : tone;                                                                 // (sitting, the elbows carry the raised front: guess)
+  }
+}
+
 export function excitation(def, ctx) {
   if (def.drive === 'trunk') return trunkExcitation(ctx);
+  if (def.drive === 'flank') return flankExcitation(ctx);
+  if (def.fore) return foreExcitation(def, ctx);
   const push = def.drive === 'push', t = ctx.t ?? 0, tone = MOTOR.tone;
   switch (ctx.mode) {
     case 'hop': case 'leap':
@@ -425,6 +600,7 @@ export function excitation(def, ctx) {
       if (t < 0.6) return tone;                          // the glide
       return push ? tone : 0.5;                          // drawing the legs up
     case 'walk': return 0.2;
+    case 'lunge': return tone + (ctx.amp ?? 1) * ((push ? 0.8 : tone) - tone);      // (the strike: the hind legs open over planted feet)
     case 'step': case 'climb': case 'turn': return moveExcitation(def, ctx);
     default: return tone;
   }
@@ -434,6 +610,10 @@ export function excitation(def, ctx) {
 export function crossedJoints(m, skel) {
   if (m.def.trunk) return [];                       // (it crosses the spine's joints, not a limb's: tests/trunk-muscles.test.mjs)
   const names = m.pts.map((q) => skel.bones[q.bone].name.replace(/[LR]$/, ''));
+  if (m.def.fore) {
+    const at = names.map((n) => FORE_CHAIN.indexOf(n)), a = Math.min(...at), b = Math.max(...at);      // (-1: the trunk or the scapula)
+    return [...(a < 0 ? ['shoulder', 'adduction'] : []), ...(a <= 0 && b >= 1 ? ['elbow'] : []), ...(a <= 1 && b >= 2 ? ['wrist'] : [])];
+  }
   const order = ['pelvis', 'thigh', 'shin', 'foot', 'toes'];
   const lo = Math.min(...names.map((n) => order.indexOf(n))), hi = Math.max(...names.map((n) => order.indexOf(n)));
   const J = [];

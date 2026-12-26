@@ -26,11 +26,11 @@
 import { PLANS, bendAngle } from '../../util/bodyplan.js';
 import { strokeAngles, armAngles, HIND, FORE } from '../../util/gait.js';
 import { lizardRig } from './lizardpose.js';
-import { bellyRig, writeBellies, MUSCLE_TEXEL0, MUSCLE_PAIR } from './muscles.js';
+import { bellyRig, writeBellies, MUSCLE_TEXEL0, MUSCLE_TEXELS } from './muscles.js';
 import { strikeCurves, tongueAngles, FROG_STRIKE, lungePose } from '../../util/frogstrike.js';
-export { MUSCLE_TEXEL0, MUSCLE_PAIR };
+export { MUSCLE_TEXEL0, MUSCLE_TEXELS };
 
-export const ROW_TEXELS = 94;                  // texels in an instance's row of the bone texture (RGBA float each): 24 frog bones (72 texels: 17 to 22, the red-eyed tree frog's fingers and shoulder girdle, 23 with its jaw) then 22 belly texels; a lizard's 25 bones fit too
+export const ROW_TEXELS = 88;                  // texels in an instance's row of the bone texture (RGBA float each): 24 frog bones (72 texels) and 32 bellies, two to a texel (a lizard's 25 bones take 75)
 export const BONE_TEXELS = 3;                  // a bone is an affine 3 x 4 matrix: three rows of [m0, m1, m2, t]
 export const MAX_BONES = Math.floor(ROW_TEXELS / BONE_TEXELS);
 export const ROW_FLOATS = ROW_TEXELS * 4;
@@ -340,6 +340,28 @@ function limbAngles(c, left, s, hb, fb) {
   return armAngles(s.arms, fb, 0, s.float, s.floatPose);
 }
 
+// A climbing frog's hind leg near the ground (26 Dec 2026): rearing up a wall its legs hang behind it, down through the ground it came from. A frog there has them folded, the feet on
+// the ground, and straightens them as they push it up: so the leg is folded toward the crawl's gathered pose (stroke.gather) by just as much as keeps its joints above the
+// ground. `g` is the ground in the body's own frame: { n: up, d: the height of the body's origin above it, cm at scale 1 }. On the level (`flat`) no joint is held higher than the
+// pose has it above the surface the body lies on, so there nothing changes.
+function foldToGround(rig, c, A, to, g, out) {
+  const flat = Math.max(0, Math.min(1, g.n[1])), k = c.bones.length, root = rig.head[c.bones[0]], under = (f) => {
+    let x = root[0], y = root[1], z = root[2], lo = Infinity;
+    for (let i = 0; i < k; i++) {
+      const d = segDir(A[i] + (to[i] - A[i]) * f, A[k + i] + (to[k + i] - A[k + i]) * f, c.side), l = rig.L[c.bones[i]]; x += d[0] * l; y += d[1] * l; z += d[2] * l;
+      const r = rig.B[c.bones[i]].r ?? 0; lo = Math.min(lo, x * g.n[0] + y * g.n[1] + z * g.n[2] + g.d - Math.min(r, y * flat + r * (1 - flat)));
+    }
+    return lo;
+  };
+  if (under(0) >= 0) return A;
+  let a = 0, b = 1, best = 0, top = -Infinity;
+  for (let i = 1; i <= 8; i++) { const v = under(i / 8); if (v > top) { top = v; best = i / 8; } if (v >= 0) { a = (i - 1) / 8; b = i / 8; break; } }
+  if (top >= 0) { for (let i = 0; i < 5; i++) { const m = (a + b) / 2; if (under(m) >= 0) b = m; else a = m; } best = b; }
+  for (let i = 0; i < A.length; i++) out[i] = A[i] + (to[i] - A[i]) * best;
+  return out;
+}
+const _fold = new Float32Array(9);
+
 // One instance of the swimming body (a rig from a `bind: 'swim'` skeleton) in the stroke `st` (util/gait.js swimPose().stroke:
 // { pL, pR (each hind leg's phase), ampL, ampR (how fully it kicks), float, scull, arms (0 laid back … 1 held out) }, or a leap's
 // { legA, armA }: the angles themselves): every limb
@@ -369,6 +391,7 @@ export function poseStroke(rig, st, out, o = 0, info = null) {
     // fingers curled; and its scapula turns about the back's point by `scap` [protraction left, elevation left, protraction right, elevation right], which lifts
     // and swings the shoulder the arm hangs from: the reach overhead)
     if (!c.hind && k === 4) { const F = _fore4; for (let i = 0; i < 3; i++) { F[i] = A[i]; F[4 + i] = A[3 + i]; } F[3] = A[2]; F[7] = A[5] - (s.fcurl ? s.fcurl[left ? 0 : 1] : 0); A = F; }
+    if (c.hind && s.ground && s.gather) A = foldToGround(rig, c, A, s.gather, s.ground, _fold);
     let J = head[c.bones[0]], dPrev = null;
     if (c.sc != null) {
       const sc = c.sc, pr = s.scap ? s.scap[left ? 0 : 2] : 0, el = s.scap ? s.scap[left ? 1 : 3] : 0;

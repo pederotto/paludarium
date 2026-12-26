@@ -17,8 +17,8 @@ const split = (bones) => {
   for (const b of B) if (b.parent === 'spine' && b.name !== 'spineB') b.parent = 'spineB';
   return B;
 };
-test('row layout: the bellies start after a 24-bone row, 21 texels for 22 slots (the trunk pair shares the last), 94 texels', () => {
-  assert.equal(MUSCLE_TEXEL0, 72); assert.equal(MAX_SLOTS, 22); assert.equal(ROW_TEXELS, 94); assert.ok(24 * 3 <= MUSCLE_TEXEL0); assert.ok(MUSCLE_TEXEL0 + 21 <= ROW_TEXELS);
+test('row layout: the bellies start after a 24-bone row, 16 texels for 32 slots (two bellies share one), 88 texels', () => {
+  assert.equal(MUSCLE_TEXEL0, 72); assert.equal(MAX_SLOTS, 32); assert.equal(ROW_TEXELS, 88); assert.ok(24 * 3 <= MUSCLE_TEXEL0); assert.ok(MUSCLE_TEXEL0 + MAX_SLOTS / 2 <= ROW_TEXELS); assert.ok(25 * 3 <= ROW_TEXELS, 'a lizard fits');
 });
 test('frogBones with mid2: spineB between spine and head, arms on spineB; without it 17 bones', () => {
   const j = { vent: [0, 0, 0], mid: [0, 0, 1], mid2: [0, 0, 2], chest: [0, 0, 3], neck: [0, 0, 4], snout: [0, 0, 5] };

@@ -23,10 +23,11 @@ export default async (page, shot, name) => {
     }
     w.groundChanged?.();
     A.syncOccupancy(true);
-    const frogs = A.by.reedfrog;
+    const frogs = A.by.reedfrog, { SPECIES } = await import('/src/sim/animals.js');
+    for (let k = 0; k < 60 && !A.bodyOf('reedfrog'); k++) await new Promise((r) => setTimeout(r, 100));      // (the climbs are laid out for its real body)
     const sits = {};
     frogs.forEach((a, i) => { a.perchLike = ['plant', 'piece', 'glass', 'piece'][i % 4]; });
-    const offers = frogs.map((a) => { const t = A.perchSpot(a); return t ? { kind: t.glassN ? 'glass' : t.piece ? t.piece.type : t.plant?.id, y: +t.p.y.toFixed(1), base: !!t.base } : null; });
+    const offers = frogs.map((a) => { const t = A.perchSpot(a, SPECIES.reedfrog); return t ? { kind: t.glassN ? 'glass' : t.piece ? t.piece.type : t.plant?.id, y: +(t.top ?? t.p ?? t.path?.at(-1) ?? { y: NaN }).y.toFixed(1) } : null; });
     const phases = {}, ends = {};
     for (let tick = 0; tick < 3000; tick++) {
       w.sim.step(1); A.move(0.2);
