@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FlyLife, rateOf, FLY } from '../src/sim/flylife.js';
 import { Humus } from '../src/sim/humus.js';
+import { seedRng } from '../src/util/rng.js';
 import fs from 'node:fs';
 
 // animals.js needs a browser (three/webgpu); the numbers the life cycle relies on are mirrored here.
@@ -64,13 +65,8 @@ test('development is temperature dependent: about ten days at 25 C, slower when 
   assert.ok(rateOf(28) > 1);
 });
 
-// Seeded: with Math.random about 1 run in 25 had too few pupae on day 40 and failed for no real reason.
-function seeded(seed, fn) {
-  const rnd = Math.random;
-  let a = seed >>> 0;
-  Math.random = () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  try { return fn(); } finally { Math.random = rnd; }
-}
+// Seeded (util/rng.js, the simulation's own stream): unseeded, about 1 run in 25 has too few pupae by day 40 and fails for no real reason.
+const seeded = (seed, fn) => { seedRng(seed); return fn(); };
 
 test('fruit and litter start a boom: eggs, maggots, pupae and new adults appear, then it busts', () => seeded(7, () => {
   const w = world();
