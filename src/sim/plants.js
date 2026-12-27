@@ -416,7 +416,7 @@ export const PLANTS = {
 // How plants spread once grown: [chance per day, reach in cm, most plants of that kind].
 const SPREAD = {
   weed: [0.15, 5, 30], grass: [0.08, 4, 30], fernph: [0.03, 8, 16], fern: [0.03, 7, 14], bilberry: [0.02, 6, 8],
-  pothos: [0.08, 6, 20], bromeliad: [0.02, 6, 10], cattail: [0.04, 5, 10], bamboo: [0.03, 6, 8],
+  pothos: [0.08, 6, 20], marcgravia: [0.03, 7, 14], ivy: [0.04, 7, 14], bromeliad: [0.02, 6, 10], cattail: [0.04, 5, 10], bamboo: [0.03, 6, 8],
   crowfoot: [0.1, 4, 24], heliconia: [0.02, 6, 6], aponogeton: [0.04, 4, 12], pandanus: [0.01, 5, 4], limnobium: [0.3, 5, 40], sago: [0.005, 6, 3], tussock: [0.03, 5, 14],
   nidus: [0.01, 4, 6], crypt: [0.08, 4, 30], hartstongue: [0.015, 5, 8], miscanthus: [0.03, 6, 10],
   vallisneria: [0.12, 5, 40], sword: [0.02, 8, 6], javafern: [0.05, 4, 16], frogbit: [0.35, 5, 40], lily: [0.03, 9, 6],
@@ -688,7 +688,7 @@ export class Plants {
     } else if (PLANTS[p.id].habitat === 'floating') {
       q.identity();
     } else {
-      const n = p.normal.clone().lerp(new THREE.Vector3(0, 1, 0), 0.6).normalize();
+      const n = p.normal.clone().lerp(new THREE.Vector3(0, 1, 0), (PLANTS[p.id].size ?? 10) > 13 ? 0.96 : 0.8).normalize();      // (plants grow toward the light, the tall ones straight up: on a bank they stood askew)
       q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
     }
     // `wallSpin` (optional, radians): on a wall the random turn stays within +-wallSpin, so the body's local +Z keeps pointing
@@ -702,7 +702,10 @@ export class Plants {
     }
     const s = p.scale * (0.3 + 0.7 * p.grown) * (PLANTS[p.id].modelSize ?? 1);
     p._q = q; p._s = s;     // (the flower heads follow the plant)
-    const m = new THREE.Matrix4().compose(p.pos, q, new THREE.Vector3(s, s, s));
+    // Rooted in a slope: an upright clump's downhill side must not hang over the bank with its foot in the air.
+    const at = p.pos.clone();
+    if (p.surface !== 'wall' && !p.bloom && PLANTS[p.id].habitat !== 'floating') at.y -= Math.min(2.5, Math.sqrt(Math.max(0, 1 - p.normal.y ** 2)) / Math.max(0.4, p.normal.y) * 0.13 * (PLANTS[p.id].size ?? 10) * p.scale * (0.3 + 0.7 * p.grown));
+    const m = new THREE.Matrix4().compose(at, q, new THREE.Vector3(s, s, s));
     im.setMatrixAt(p.index, m);
     im.instanceMatrix.needsUpdate = true;
     p._g = p.grown;

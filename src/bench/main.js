@@ -7,6 +7,7 @@
 //   &src=glb&body=swim   the species' pose model instead of its sitting body (manifest key '<species>.swim', made by tools/bake-frogpose.mjs).
 // window.bench.setView(name) etc. drive it from tools/bench.mjs, which builds contact sheets.
 import * as THREE from 'three/webgpu';
+import { headState, headStep, headPose, headOf, breathGape, breathOper, ACTS } from '../util/fishhead.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SPECIES, createSpeciesMesh, paletteFinish, turnRigFinish, swimFinish, swimWave } from '../sim/animals.js';
 import { PLANS, planOf } from '../util/bodyplan.js';
@@ -144,7 +145,14 @@ const fishStart = (t, x = {}) => {
   for (let i = 0; i < 200 * t; i++) { escapeStep(e, T / 200); px += Math.sin(e.yaw) * e.u * T / 200; pz += Math.cos(e.yaw) * e.u * T / 200; }
   return { stroke: Array.from({ length: BEND_N }, (_, i) => startBend(e, i / (BEND_N - 1))), yaw: e.yaw, x: px, z: pz, gait: packFins({ fins: 0.15, finPh: 0 }) };
 };
+// The head at work (util/fishhead.js): each act over t 0 … 1. x.hold: the pose at its widest instead.
+const fishHeadPose = (kind) => (t, x = {}) => {
+  const h = headState(0), L = bb.max.z - bb.min.z, flare = kind === 'flare', act = ACTS[kind]?.at(t); headStep(h, id, { L, dt: 1e-4 });
+  if (kind === 'breathe') { h.gape = headOf(id).breath * breathGape(t) + 0.02; h.oper = 0.55 * breathOper(t); h.hyoid = 0.3 * h.gape; h.prot = 0; } else if (act) Object.assign(h, act); else if (flare) { h.flare = Math.min(1, t * 1.5); h.hyoid = 0.75 * h.flare; }
+  const o = headPose(h, id, []); return { hy: o[0], hp: o[1], bend: o[2], tail: o[3], ...(sp.kind === 'swim' ? { gait: packFins({ fins: 0.4, finPh: t * 6 }) } : {}) };
+};
 const POSES = {
+  breathe: fishHeadPose('breathe'), bite: fishHeadPose('bite'), yawn: fishHeadPose('yawn'), cough: fishHeadPose('cough'), flare: fishHeadPose('flare'),
   cstart: fishStart,
   stand: () => ({ calm: 1 }),
   // (&body=swim: the swimming body through the game's stroke, util/gait.js swimPose; extra { alt, steer, fl } for pottering, a turn, floating)
@@ -213,6 +221,7 @@ function frame() {
 window.bench = {
   id: fullId, setView, setLod, frame,
   bodyLen: () => bb.max.z - bb.min.z + 0,            // the drawn body's length (cm): the swimming body's snout to its toes as scanned
+  nose: () => { const P = lod.lo.geometry.attributes.position; let z = -Infinity, y = 0; for (let i = 0; i < P.count; i++) if (P.getZ(i) > z) { z = P.getZ(i); y = P.getY(i); } return [y, z]; },      // the snout's tip: [y, z] (cm)
   // a camera by hand: eye and target in cm (the animal at the origin, head +z), the image's up direction, the lens
   cam: (eye, target, up = [0, 1, 0], fov = 28) => { cam.fov = fov; cam.up.set(...up); cam.position.set(...eye); cam.lookAt(...target); cam.updateProjectionMatrix(); }, verts: () => ({ lo: lod.lo.geometry.attributes.position.count, hi: lod.hi?.geometry.attributes.position.count ?? 0 }),
   water: (on) => { U.waterLevel.value = on ? 1000 : -1000; },

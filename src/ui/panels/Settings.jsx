@@ -61,6 +61,8 @@ function Realism() {
   );
 }
 
+const KEYS = [['1 to 0', 'Pick a tool'], ['W A S D, Q E, Z X', 'Move the camera'], ['F', 'Fly to what is selected'], ['Space', 'Pause'], ['L', 'Next lens'], ['V', 'See the hidden build'], ['H', 'Hide the panels'], ['Ctrl Z', 'Undo'], ['Shift F', 'Full screen'], ['Shift Z', 'Zen, no interface'], ['Esc', 'Back']];
+
 export function Settings() {
   const g = ctx.game;
   const q = S.quality.value, auto = S.gfxAuto.value, cap = S.fpsCap.value;
@@ -68,15 +70,14 @@ export function Settings() {
     <Sheet title="Settings" icon="settings">
       <div class="two">
         <div>
-          <ModePicker />
-          <div class="h3" style={{ marginTop: 14 }}>Graphics quality</div>
+          <div class="h3">Graphics quality</div>
           <div class="seg">
             <button class={auto ? 'on' : ''} onClick={() => { g.gfx.setAuto(true); S.gfxAuto.value = true; S.quality.value = g.gfx.quality; }}>Auto</button>
             {Object.entries(QUALITY).map(([id, v]) => (
               <button key={id} class={!auto && q === id ? 'on' : ''} onClick={() => { g.gfx.setQuality(id, g.scene, g.camera); S.quality.value = id; S.gfxAuto.value = false; }}>{v.label}</button>
             ))}
           </div>
-          <p class="note">Auto chooses the preset and the resolution for this computer and lowers them by itself if the frame rate drops (now {QUALITY[q].label}). Ultra renders at up to 2× pixel density with full ambient occlusion and SMAA. Balanced uses 4× MSAA without ambient occlusion; Low is for old machines and phones.{S.backend.value !== 'WebGPU' ? ' This browser is on the WebGL 2 path: Auto never goes above the preset it started on, because High and Ultra recompile every shader and can freeze the page for many seconds. Pick them by hand only on a fast computer.' : ''}</p>
+          <p class="note">Auto picks what this computer can show smoothly (now {QUALITY[q].label}). Ultra is the sharpest and needs a strong graphics card; Balanced and Low are for laptops and older machines.</p>
           <div class="h3" style={{ marginTop: 14 }}>Frame rate limit</div>
           <div class="seg">
             {[[30, '30'], [60, '60'], [240, 'None']].map(([n, label]) => <button key={n} class={cap === n ? 'on' : ''} onClick={() => { g.gfx.setCap(n); S.fpsCap.value = n; }}>{label}</button>)}
@@ -87,11 +88,10 @@ export function Settings() {
             <button class={'chip' + (DISPLAY.value.fs ? ' on' : '')} onClick={() => { closeModal(); toggleFullscreen(); }}>{DISPLAY.value.fs && !isStandalone() ? 'Leave full screen' : 'Full screen'}</button>
             <button class="chip" onClick={() => { closeModal(); toggleZen(); }}>Zen (hide interface)</button>
           </div>
-          <p class="note">Shift+F toggles full screen, Shift+Z toggles Zen and Esc brings the interface back.{fullscreenSupported() ? '' : ' This browser cannot go full screen: on an iPhone or iPad use Share, then Add to Home Screen, and open the game from there.'}</p>
-          <div class="h3" style={{ marginTop: 14 }}>Sound</div>
-          <Sound />
-          <Realism />
-          <div class="kv" style={{ marginTop: 12 }}>
+          <p class="note">{fullscreenSupported() ? 'Esc brings the interface back.' : ' This browser cannot go full screen: on an iPhone or iPad use Share, then Add to Home Screen, and open the game from there.'}</p>
+          <div class="h3" style={{ marginTop: 14 }}>Keys</div>
+          <dl class="keys">{KEYS.map(([k, t]) => <div key={k}><dt>{k}</dt><dd>{t}</dd></div>)}</dl>
+          <div class="kv" style={{ marginTop: 14 }}>
             <dt>Renderer</dt><dd>{S.backend.value}</dd>
             <dt>Frame rate</dt><dd>{S.fps.value} fps ({g.gfx.stats.frameMs} ms)</dd>
             <dt>Pixel ratio</dt><dd>{g.renderer.getPixelRatio().toFixed(2)}</dd>
@@ -99,9 +99,10 @@ export function Settings() {
           </div>
         </div>
         <div>
-          <div class="h3">Interface</div>
-          <p class="note" style={{ marginTop: 0 }}>Keys: 1–0 pick tools · Space pauses · F frames the selection · L cycles the lens overlay · H hides panels · Ctrl+Z undoes · WASD/QE/ZX move the camera.</p>
-          <button class="btn" onClick={closeModal}>Close</button>
+          <div class="h3">Sound</div>
+          <Sound />
+          <div style={{ marginTop: 14 }}><ModePicker /></div>
+          <Realism />
         </div>
       </div>
     </Sheet>

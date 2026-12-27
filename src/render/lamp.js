@@ -14,11 +14,12 @@ import { U } from './uniforms.js';
 import { causticLight } from './waterfx.js';
 
 export const LAMP = {
-  bounce: 0.6,                                       // light thrown back inside a lit tank, against the lamp's 3.2 (read by engine/stage.js; est)
+  bounce: 0.8,                                       // light thrown back inside a lit tank, against the lamp's 3.2 (read by engine/stage.js; est; 0.2 until 27 Dec 2026: half the tank was black)
   spread: uniform(0.45),                             // how much of the bar lights one point, half of it, as a share of its height: LEDs shine down, not sideways (est, a 60 degree beam)
   light: uniform(new THREE.Vector3(3, 3, 3)),        // the lamp's colour times its strength (engine/stage.js setDaylight)
   bar: uniform(new THREE.Vector4(35, 48, -4, 30)),   // half its length, its height, its z, and the distance at which the strength is the nominal one (cm)
   net: uniform(0.8),                                 // how sharp the net of light on the bed is
+  fade: uniform(0.75),                                  // the share of the light that thins out with distance; the rest is held together by lenses (est)
   wide: uniform(2),                                  // half its width (cm)
 };
 
@@ -29,12 +30,15 @@ export function setLamp({ half, y, z, h, wide }) {
 }
 
 // The light's own colour at the point being lit. A line of light fades as 1 / distance; lenses and the reflector send more of it down
-// than that, so part of it does not fade (est 0.4: about 2 : 1 between the canopy and the bed, as PAR meters read in planted tanks).
-export function lampColor() {
-  const pw = positionWorld, bar = LAMP.bar;
+// than that (`fade`), but photographs of planted tanks (26 Dec 2026) show the leaves under the lid several times brighter than the bed: all of it fades.
+export function lampNear(pw = positionWorld) {
+  const bar = LAMP.bar;
   const beyond = max(abs(pw.x).sub(bar.x), 0);
   const r = vec3(beyond, bar.y.sub(pw.y), pw.z.sub(bar.z)).length();
-  const near = clamp(bar.w.div(r.mul(0.6).add(bar.w.mul(0.4))), 0.4, 1.7);
+  return clamp(bar.w.div(r.mul(LAMP.fade).add(bar.w.mul(LAMP.fade.oneMinus()))), 0.25, 2.4);
+}
+export function lampColor() {
+  const pw = positionWorld, near = lampNear(pw);
   const under = smoothstep(-0.2, 0.4, U.waterLevel.sub(pw.y)).mul(step(-0.3, pw.y)).mul(U.caustics);
   // (peaks can be twenty times the average; a long lamp smears them: a little of the net's contrast, and a ceiling)
   const net = clamp(causticLight(pw), vec3(0), vec3(5)).mul(LAMP.net).add(LAMP.net.oneMinus());

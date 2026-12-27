@@ -2,6 +2,7 @@
 import '@fontsource-variable/inter';
 import '@fontsource-variable/fraunces';
 import './ui/theme.css';
+import { bindSounds } from './app/sounds.js';
 import { render } from 'preact';
 import { App } from './ui/App.jsx';
 import { S, closeModal, toast, drawerPref } from './ui/store.js';
@@ -75,7 +76,7 @@ mark('showcase-end');
 Veil.setStage('Drawing the tank');
 ctx.tools = window.__tools = new ToolController(game);
 const director = ctx.director = window.__director = new Director(game);
-game.rig.startOrbit(0.04);
+game.rig.startOrbit(0.04, 0.12);
 game.rig.view('hero', false);
 
 let told = 0;      // files known lost when the player was last told
@@ -113,6 +114,7 @@ ctx.start = {
 const audio = ctx.audio = window.__audio = new Ambience();
 const wake = () => { audio.start(); window.removeEventListener('pointerdown', wake); window.removeEventListener('keydown', wake); };
 window.addEventListener('pointerdown', wake); window.addEventListener('keydown', wake);
+bindSounds(game, audio);
 setInterval(() => { if (S.screen.value === 'play') audio.update(S.live.value, 0.5); }, 500);
 
 game.tickHooks.push(() => {

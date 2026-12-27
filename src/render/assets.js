@@ -16,6 +16,7 @@ function again(t, path, n) {
   setTimeout(() => loader.load(new URL(path, base).href, (r) => { t.image = r.image; t.needsUpdate = true; }, undefined, () => again(t, path, n + 1)), 600 * n);
 }
 
+export const loadTexture = load;
 function load(path, { srgb = true, repeat = true } = {}) {
   const t = loader.load(new URL(path, base).href, undefined, undefined, () => again(t, path, 1));
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;

@@ -294,6 +294,12 @@ ellipse on the floor), and a skin cover: gum pink at the tooth roots turning to 
 papillae in the normal map. The low level of detail has no teeth. Open: the muscles are not attached to the bones, the hyoid does not drive the throat pump yet, the tongue does not project. Next animals: frogs (plate's anuran plan, maxillary teeth, no dentary teeth, a long
 maxilla to the quadratojugal), lizards (kinetic skulls: a mesokinetic hinge in the roof), fishes (the opercular series and the premaxillary protrusion).
 
+**Bony fish** (26 Dec 2026): `PLANS.teleost`, 17 bones a side or on the midline: premaxilla and maxilla, nasal, frontal, braincase, vomer and parasphenoid, the infraorbitals of the cheek, the
+suspensorium (hyomandibula, preopercle, quadrate), the gill cover (opercle, subopercle, branchiostegals), the lower jaw (dentary, anguloarticular) and the hyoid bar. It is written in the landmarks
+the head was cut on (corner of the mouth, joint, eye, edges of cover and preopercle), not in shares of a flat skull. `node tools/fish/skulls.mjs [ids] --write` fits it (`art-src/skull/fish-*.skull.json`, and a
+picture); `tests/fishhead.test.mjs` fits all 32 heads again each time and holds: every bone inside the skin along its whole length, quadrate and anguloarticular on one point, that point the jaw's
+pivot in the game, no cheek bone through the eye, lips shut at rest. Otocinclus and hillstream loach have only the gill cover's half: a sucker's jaws lie flat under the head. Schematic, not measured on a specimen.
+
 ![the fire salamander's skull and mandible, schematic](firesal-skull.jpg)
 
 ## Phased plan

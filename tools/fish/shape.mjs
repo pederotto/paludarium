@@ -31,6 +31,11 @@ export function curve(pts) {
   };
 }
 
+// Where along the picture a place s of the body is painted: the head, a quarter of the fish, gets four tenths of it (it is what one looks at).
+const HEADY = 0.2, U1 = 1 + HEADY * (1 - Math.exp(-1 / HEADY));
+export const uOf = (s) => { const x = clamp01(s / 1.035); return (x + HEADY * (1 - Math.exp(-x / HEADY))) / U1; };
+export const sOf = (() => { const T = Array.from({ length: 2049 }, (_, i) => uOf((i / 2048) * 1.035)); return (u) => { let a = 0, b = 2048; while (b - a > 1) { const m = (a + b) >> 1; if (T[m] <= u) a = m; else b = m; } const t = clamp01((u - T[a]) / (T[b] - T[a])); return ((a + t) / 2048) * 1.035; }; })();
+
 // The body's own functions of s (0 snout … 1 end of the backbone): heights and widths as fractions of the standard length.
 export function bodyOf(sp) {
   const SL = sp.sl, T = curve(sp.top), B = curve(sp.bot), W = curve(sp.wid), nose = sp.nose ?? 0.05, tail = sp.tailLen ?? 0.25;
@@ -92,7 +97,7 @@ export function buildMesh(sp, rects, { rings = 60, seg = 40, ray = 16, out = 9, 
     const ring = [];
     for (let k = 0; k < seg; k++) {                                         // k 0 at the ridge, once round
       const a = (k / seg) * 2 * Math.PI, side = a <= Math.PI ? 1 : -1, th = side > 0 ? a : 2 * Math.PI - a, p = body.point(Math.max(s, 1e-5), th, side);
-      ring.push(push(p, uvIn(rects.body, clamp01(s / 1.035), th / Math.PI), [along(p[2]), 0, 0, 0]));
+      ring.push(push(p, uvIn(rects.body, uOf(s), th / Math.PI), [along(p[2]), 0, 0, 0]));
     }
     R.push(ring);
   }
@@ -126,6 +131,7 @@ export function buildMesh(sp, rects, { rings = 60, seg = 40, ray = 16, out = 9, 
     }
   }
 
+  const eyesEnd = pos.length / 3;
   // ---- extra skin: barbels (tapering tubes) and a sucker's lip (a flattened ball)
   for (const x of sp.extra ?? []) for (const side of [1, -1]) {
     if (x.kind === 'barbel') {
@@ -162,5 +168,5 @@ export function buildMesh(sp, rects, { rings = 60, seg = 40, ray = 16, out = 9, 
   for (let k = 0; k < seg; k++) { N[R[0][k] * 3] = 0; N[R[0][k] * 3 + 1] = 0; N[R[0][k] * 3 + 2] = 1; }
   let z0 = Infinity, z1 = -Infinity; for (let i = 2; i < pos.length; i += 3) { z0 = Math.min(z0, pos[i]); z1 = Math.max(z1, pos[i]); }
   for (let i = 0; i < pos.length / 3; i++) rig[i * 4] = Math.max(0, Math.min(1, (z1 - pos[i * 3 + 2]) / (z1 - z0)));       // (the place along the fish as drawn, tail lobes and all)
-  return { pos: new Float32Array(pos), nor: N, uv: new Float32Array(uv), rig: new Float32Array(rig), idx: new Uint32Array(idx), eyes, body, fins, bodyEnd, skinEnd, len: z1 - z0 };
+  return { pos: new Float32Array(pos), nor: N, uv: new Float32Array(uv), rig: new Float32Array(rig), idx: new Uint32Array(idx), eyes, body, fins, bodyEnd, eyesEnd, skinEnd, len: z1 - z0 };
 }

@@ -5,6 +5,7 @@ import { Studio } from './Studio.jsx';
 import { CarePanel } from './Care.jsx';
 import { LabPanel } from './Lab.jsx';
 import { CuratorPanel } from './Curator.jsx';
+import { Finale } from './Finale.jsx';
 import { FlowPanel } from './Flow.jsx';
 
 export function Modals() {
@@ -17,5 +18,6 @@ export function Modals() {
   if (m === 'lab') return <LabPanel />;
   if (m === 'curator') return <CuratorPanel />;
   if (m === 'flow') return <FlowPanel />;
+  if (m === 'finale') return <Finale />;
   return null;
 }

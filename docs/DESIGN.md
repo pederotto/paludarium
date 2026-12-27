@@ -51,6 +51,14 @@ Building a world is mostly building shaders. three.js keys a compiled shader by 
 * **a file that does not come is not the end** (`util/netfile.js getFile`: three tries, 12 s without a byte counts as a stall). A missing model is left out, its pieces and plants stay in the save, and it is asked for again before the next tank. With no model at all the loading screen says so and offers Try again (`ui/Veil.jsx`; `tools/steps/load-trouble.mjs`): it used to wait for ever;
 * photo mode does not change the scene pass (depth of field needs depth only), so it no longer recompiles the scene.
 
+### The room, the lamp and the first look (27 Dec 2026)
+- **The room** is a picture, not a scene: Blender renders of one room by day, at dusk and by night glow (`art-src/room/room.py`), mixed by the clock in `render/backdrop.js`, dimmed in play so that the tank is the brightest thing. The wooden top, books, mug and desk lamp near the glass are real meshes (`engine/stage.js`).
+- **The lamp** (`render/lamp.js`): strong falloff from the strip, bounce 0.8; `GRADE.exposure` 1.7. Night is moonlight from the window plus the blue `eve` sky.
+- **One pool mirror for every preset** (`render/waterfx.js`). Low once had a branch that read nodes first built inside High's `If`: they were empty there and its pools were a flat navy sheet. Values used on both sides of an `If` are made before it.
+- **The hero tank**: the title shows a finished rainfall tank (`HERO`, `app/game.js`), and Sandbox starts in the same world. A career starts in `World.firstJar()`: soil, moss, two stones, root wood and one young fern; its goals must be unmet at the start.
+- **A finished set opens well**: at its thermostat's temperature, its place's humidity, and never with the pump dry (`tuneLand` keeps 1.7 cm over the intake). A set that greets the player with an alarm is a bug in the set.
+- **Cost** (M1, 1280 x 800, one frame, against 7a8f194): High 12.8 / 14.3 / 11.4 ms for suriname / choco / blackwater (was 11.2 / 13.1 / 10.1); Low 8.1 / 9.2 / 6.0 (was 7.2 / 8.5 / 5.3); WebGL 2 Balanced choco 15.8, blackwater 12.8 (was 14.7, 11.7).
+
 ## Performance notes
 
 Measured with `tools/perf.mjs` (load, frame rate, long tasks, CPU profile; `--cpu=4 --dpr=2` approximates a mid-range laptop) and `tools/drawcalls-by-kind.mjs`. Things that mattered, and the traps:
@@ -79,6 +87,8 @@ Animals are **signed-distance-field bodies** meshed by an adaptive surface-nets 
 **Swimming frogs.** A frog or toad in water deep enough to float swims a breaststroke (`Animals.frogSwim`, `Animals.draw`): the stroke is a cycle (`a.kick`, in cycles), the animal moves in pulses (a surge as the legs drive, then a glide: `kickSpeed`) and heads for the nearest bank, a toad now and then floats about instead. The curves are pure and unit-tested (`util/gait.js`, `tests/gait.test.mjs`). A species with a **pose model** (manifest key `<id>.swim`, for now the yellow-banded and strawberry poison frogs, baked from a scan of a frog mid-stroke by `tools/bake-frogpose.mjs`) is drawn with it while it swims: `Animals.poseModels`, built a few seconds after the species first appears (a mesh is a shader to compile) and fetched only when a tank has the species. The others get the stroke from the rig (leg ids and the `pose` and `calm` bits of the per-instance word, `render/creatures/instanced.js`). `tools/steps/frog-swim.mjs` checks that every frog swims, surges and gets out.
 
 ## Audio
+All sound is made in code (27 Dec 2026): `engine/sfx.js` builds loops (falls, stream, rain, pump, room) and short sounds, `engine/audio.js` places and mixes them, `app/sounds.js` ties them to what happens. Nobody has judged them by ear in a full tank yet.
+
 
 `engine/audio.js` synthesises the ambience with WebAudio: filtered noise loops for water and rain, oscillator bursts for crickets, frog calls and drips through a small convolution reverb. `main.jsx` starts it on the first user gesture and feeds it the game snapshot twice a second.
 

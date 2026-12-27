@@ -56,8 +56,8 @@ export class SoilSide {
     // Particles: in each cell of a grid (cells per cm `k`, stretched by `sx`, `sy`) a jittered blob of random size, round or
     // (`ang` 1) angular like a broken chunk; about a third of the cells left empty (`fill`), so no rows show.
     // Returns [mask 0 … 1, the cell's random number, distance from its centre over its radius].
-    const blob = (k, sx, sy, rMin, rMax, seed, ang = 0, fill = 0.32, jit = 0.6) => {
-      const q = vec2(a.mul(k * sx), y.mul(k * sy)), c = floor(q), h = hash(c.add(seed));
+    const blob = (k, sx, sy, rMin, rMax, seed, ang = 0, fill = 0.32, jit = 0.6, lay = false) => {      // (`lay`: each row of cells pushed along by its own amount, as things packed on each other lie)
+      const q0 = vec2(a.mul(k * sx), y.mul(k * sy)), q = lay ? q0.add(vec2(hash(vec2(floor(q0.y), seed)).mul(7), 0)) : q0, c = floor(q), h = hash(c.add(seed));
       const f = fract(q).sub(0.5).add(vec2(hash(c.add(seed + 1.7)), hash(c.add(seed + 3.1))).sub(0.5).mul(jit));
       const r = h.mul(rMax - rMin).add(rMin);
       const d = ang ? mix(length(f), abs(f.x).add(abs(f.y)).mul(0.8), h.mul(0.6).add(0.3)) : length(f);
@@ -84,14 +84,12 @@ export class SoilSide {
           // --- LECA: clay pebbles of every size from 8 to 16 mm, packed at random, dark gaps, water in the bottom ----------
           // (The pebbles' rough, porous skin: the soil photo's grain.)
           const grit = texture(TEX.ground[0], vec2(a, y).mul(1 / 6)).g.mul(6).add(0.4);
-          const [b1, h1, d1] = blob(0.85, 1, 1, 0.37, 0.45, 71, 0, 0.05, 0.12), [b2, h2, d2] = blob(1.4, 1, 1, 0.36, 0.44, 77, 0, 0.05, 0.12);
-          const shade = (d, h) => vec3(0.36, 0.16, 0.07).mul(h.mul(0.45).add(0.7)).mul(float(1).sub(d.mul(d).mul(0.7))).mul(grit);
+          const [b1, h1, d1] = blob(0.95, 1, 1.12, 0.3, 0.52, 71, 0, 0.16, 0.34, true), [b2, h2, d2] = blob(1.5, 1, 1.1, 0.34, 0.52, 77, 0, 0.05, 0.3, true);
+          const shade = (d, h) => mix(vec3(0.17, 0.085, 0.045), vec3(0.24, 0.16, 0.11), fract(h.mul(17.3))).mul(h.mul(0.6).add(0.55)).mul(float(1).sub(d.mul(d).mul(0.7))).mul(grit);
           const c1 = mix(vec3(0.05, 0.03, 0.018).mul(grit), shade(d2, h2).mul(0.7), b2);   // the smaller ones further back
           out.assign(mix(c1, shade(d1, h1), b1));
           out.assign(mix(out, out.mul(vec3(0.5, 0.42, 0.3)).add(vec3(0.02, 0.016, 0.008)), under));
-          // Under the water table, a faint caustic net on the pebbles' faces at the glass, fading a few cm down.
-          const lit = caus(vec2(a, y.mul(1.6))).mul(under).mul(step(0.05, water)).mul(exp(water.sub(y).mul(-0.35))).mul(max(b1, b2.mul(0.6)));
-          out.addAssign(vec3(0.3, 0.27, 0.19).mul(lit).mul(U.daylight.mul(0.8).add(0.2)));
+          // (no ripples of light down here: there are centimetres of soil between this water and the lamp)
         }).Else(() => {
           // --- False bottom, seen through the glass: the plenum behind it as a room, by interior mapping (as three's TSL
           // SkyscraperGenerator.interior(): the view ray is followed into a box behind the flat strip, no geometry added).

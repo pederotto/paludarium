@@ -1,7 +1,7 @@
 // The water's optics (src/util/wateroptics.js) against what is measured in real water.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { waterOptics } from '../src/util/wateroptics.js';
+import { waterOptics, HAZE } from '../src/util/wateroptics.js';
 
 const T = (see, cm) => see.map((c) => Math.exp(-c * cm));
 
@@ -11,7 +11,7 @@ test('clean water over a tank\'s depth takes next to nothing, and red first', ()
   assert.ok(t.every((x) => x > 0.82), `45 cm of clear water lets ${t.map((x) => x.toFixed(2))} through`);
   assert.ok(t[0] < t[1] && t[1] < t[2], 'red goes first');
   // Pope & Fry 1997: 0.2644 per m at 610 nm
-  assert.ok(Math.abs((o.see[0] - 0.0011) * 100 - 0.2644) < 0.001);
+  assert.ok(Math.abs((o.see[0] - HAZE) * 100 - 0.2644) < 0.001);
 });
 
 test('blackwater goes amber: blue is taken first, more of it the deeper', () => {

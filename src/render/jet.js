@@ -108,7 +108,7 @@ export class Jets {
     const alive = air.select(step(floorAir, P.y), step(P.y, surf.sub(0.04))).mul(on).mul(mine);
     const age = tau.div(life);
     const fade = smoothstep(0, 0.08, age).mul(smoothstep(1, 0.75, age));
-    const size = size0.mul(r3.mul(0.7).add(0.5)).mul(alive).mul(grow);
+    const size = size0.mul(r3.mul(r3).mul(0.8).add(0.3)).mul(alive).mul(grow);
     // the quad: facing the camera, stretched along the motion over EXPO s
     const vc = cameraViewMatrix.mul(vec4(P, 1)).xyz;
     // (a bubble is round: what blur its rise gives it is at most about its size; a drop is a streak)
@@ -123,14 +123,15 @@ export class Jets {
     const r = length(uv().sub(0.5)).mul(2);
     const lit = U.daylight.mul(0.75).add(0.2);
     if (underWater) {
-      // a bubble: a bright rim round a clear middle
+      // a bubble: a faint rim round a clear middle, and the lamp as a spark in it (a bright rim alone read as a drawn ring)
       const ring = smoothstep(0.45, 0.8, r).mul(smoothstep(1.0, 0.82, r));
       m.colorNode = vec3(0.88, 0.96, 1.0).mul(lit.add(0.15));
-      m.opacityNode = ring.mul(0.75).add(smoothstep(1.0, 0.6, r).mul(0.12)).mul(vFade);
+      const spark = smoothstep(0.4, 0.05, length(uv().sub(vec2(0.36, 0.66))).mul(2));       // (the lamp in it)
+      m.opacityNode = ring.mul(0.28).add(smoothstep(1.0, 0.6, r).mul(0.1)).add(spark.mul(0.75)).mul(vFade);
     } else {
       // a drop: bright, softer at its edge
       m.colorNode = vec3(0.86, 0.93, 0.97).mul(lit.add(0.2));
-      m.opacityNode = smoothstep(1.0, 0.35, r).mul(0.7).mul(vFade);
+      m.opacityNode = smoothstep(1.0, 0.1, r).mul(0.5).mul(vFade);
     }
     return m;
   }
@@ -182,7 +183,7 @@ export class Jets {
     if (P?.group.visible && P.nozzles) for (const z of P.nozzles) {
       const lvl = H.level;
       if (z.p.y < lvl - 0.2) {
-        L.push({ kind: KIND.sub, p: z.p, dir: z.dir, v: z.v, spread: 0, surf: lvl, life: 0.7, share: Math.min(1, 0.3 + z.v / 250), r: z.r, size: 0.12, depth: 0, rise: bubbleRise(0.4) });
+        L.push({ kind: KIND.sub, p: z.p, dir: z.dir, v: z.v, spread: 0, surf: lvl, life: 0.7, share: Math.min(0.5, 0.12 + z.v / 500), r: z.r, size: 0.09, depth: 0, rise: bubbleRise(0.4) });
         continue;
       }
       thrown(z.p, z.dir, z.v, z.r, 0.35);

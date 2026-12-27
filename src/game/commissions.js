@@ -43,9 +43,9 @@ export class Commissions {
     const c = COMMISSIONS[id];
     if (!c || this.done[id] || this.active.some((a) => a.id === id)) return false;
     if (!this.career.sandbox && c.level > this.level) return false;
-    // A commission opens once one that lists it in `next` is done, or it has no parent.
+    // A commission opens once one that lists it in `next` is done (`after: 'all'`: every one), or it has no parent.
     const parents = COMMISSION_ORDER.filter((p) => COMMISSIONS[p].next?.includes(id));
-    return !parents.length || parents.some((p) => this.done[p]);
+    return !parents.length || (c.after === 'all' ? parents.every((p) => this.done[p]) : parents.some((p) => this.done[p]));
   }
 
   available() { return COMMISSION_ORDER.filter((id) => this.isAvailable(id)); }

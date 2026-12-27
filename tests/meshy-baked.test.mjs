@@ -37,7 +37,7 @@ test('the hillstream loach is the owner\'s Meshy model: textured, fin membranes 
   assert.ok(r.mats[0] > 3000, 'skin vertices (material 0)');
   assert.ok(r.mats[2] > 0.15 * r.n && r.mats[2] < 0.5 * r.n, `fin membrane vertices (material 2): ${r.mats[2]} of ${r.n}`);
   assert.deepEqual(Object.keys(r.legs), ['0'], 'a fish has no legs');
-  assert.ok(m.tris.hi <= 14500 && m.tris.lo <= 5200, 'within the fish budget');
+  assert.ok(m.tris.hi <= 15600 && m.tris.lo <= 5200, `within the fish budget (14500, and 1100 for the gill chambers cut into it: tools/fish/cut-scans.mjs): ${m.tris.hi}`);
 });
 
 test('the Matano shrimp carries the dwarf shrimp\'s rig: pincers, walking legs, antennae, swimmerets, eggs', async () => {

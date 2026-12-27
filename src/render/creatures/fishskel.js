@@ -6,9 +6,11 @@
 //             once a frame while fish are drawn (the frogs' and lizards' bone texture, skin.js, is five times that)
 //   skin      a slice stands square on the backbone; ahead of the first joint is the skull, one stiff piece. The flesh keeps its volume: on the hollow
 //             side of a bend it is squeezed along the body and swells sideways, on the other it is stretched and thins, as the muscle there does
+//   head      the last texel of a row is the pose of the jaw and the gill covers (util/fishhead.js headPose); only the fine mesh, whose head is cut
+//             (tools/fish/headcut.mjs, its `head` attribute), reads it
 //   row       rides in the instance's anim.y; anim.w is half the sweep at the tail tip (cm of the mesh), for the fins that trail the body
 import * as THREE from 'three/webgpu';
-import { attribute, textureLoad, ivec2, int, vec2, vec3, float, floor, clamp, max, min, mix, select, normalize, atan } from 'three/tsl';
+import { attribute, textureLoad, ivec2, int, vec2, vec3, float, floor, clamp, max, min, mix, select, normalize, atan, sin, cos, sign, smoothstep } from 'three/tsl';
 import { spinePlan, poseSpine, NODES } from '../../sim/fishspine.js';
 
 export const FISH_ROWS = 256;
@@ -18,6 +20,7 @@ spineTexture.minFilter = spineTexture.magFilter = THREE.NearestFilter;
 spineTexture.generateMipmaps = false;
 spineTexture.needsUpdate = true;
 
+const HEAD_TEXEL = NODES - 1;       // (no backbone is that long: tests/fishhead.test.mjs)
 const free = Array.from({ length: FISH_ROWS }, (_, i) => FISH_ROWS - 1 - i);
 if (typeof window !== 'undefined') window.__fishRows = { get free() { return free.length; } };      // (for tools/steps/fish-spine.mjs)
 
@@ -44,15 +47,31 @@ export class SpineRows {
   constructor(spine) { this.spine = spine; this.plan = spinePlan(spine.id, spine.tail); this.rows = []; this.last = 0; }
   begin() { while (this.rows.length) free.push(this.rows.pop()); }
   // Poses one fish and returns its row. (With every row taken it swims in step with the one before it.)
-  put(phase, amp, bend) {
+  put(phase, amp, bend, jaw = 0, oper = 0, hyoid = 0, prot = 0) {
     if (!free.length) return this.last;
     const row = free.pop();
     this.rows.push(row); this.last = row;
     poseSpine(this.plan, phase, amp / this.spine.len, bend, spineData, row * NODES * 4);
+    const o = (row * NODES + HEAD_TEXEL) * 4; spineData[o] = jaw; spineData[o + 1] = oper; spineData[o + 2] = hyoid; spineData[o + 3] = prot;
     return row;
   }
   end() { if (this.rows.length) spineTexture.needsUpdate = true; }
 }
+
+// The head at work, before the body is hung on its backbone: { pos, turn: [the jaw's turn about x, the gill cover's about y] at this vertex }.
+// The same sum as util/fishhead.js headPoint, which the tests hold to the skin.
+export function headVertex(p0, H) {
+  const w = attribute('head', 'vec4'), row = int(attribute('iAnim', 'vec4').y.add(0.5)), P = textureLoad(spineTexture, ivec2(int(HEAD_TEXEL), row)).toVar(), p = vec3(p0).toVar();
+  const a = P.x.mul(w.x).toVar(), c = cos(a).toVar(), s = sin(a).toVar(), dy = p.y.sub(H.hinge[0]).toVar(), dz = p.z.sub(H.hinge[1]).toVar();
+  const y = dy.mul(c).sub(dz.mul(s)).add(H.hinge[0]).sub(P.z.mul(w.w)).sub(P.w.mul(w.z).mul(0.25)), z = dz.mul(c).add(dy.mul(s)).add(H.hinge[1]).add(P.w.mul(w.z));
+  const uy = min(p.y.sub(H.yc), 0).mul(0.6).toVar(), l = max(p.x.mul(p.x).add(uy.mul(uy)).sqrt(), 1e-4), o = sin(P.y).mul(w.y).div(l).toVar();
+  return { pos: vec3(p.x.add(p.x.mul(o)), y.add(uy.mul(o)), z.add(float(1).sub(cos(P.y)).mul(w.y))), turn: vec2(a, P.y.mul(sign(p.x)).mul(smoothstep(0, 0.03 * H.unit, w.y))), open: P.xy };
+}
+// ... and the normal that goes with it.
+export const headNormal = (n, t) => {
+  const c = cos(t.x), s = sin(t.x), y = n.y.mul(c).sub(n.z.mul(s)), z = n.z.mul(c).add(n.y.mul(s)), c2 = cos(t.y), s2 = sin(t.y);
+  return vec3(n.x.mul(c2).sub(z.mul(s2)), y, z.mul(c2).add(n.x.mul(s2)));
+};
 
 const BULGE = 0.3;            // the most the flesh swells or thins by, a share of its width (a body folded tighter than its own width has no room to)
 // The vertex on its backbone: { pos, ang }: its place, and how far round the body has turned there (for the normal).

@@ -473,9 +473,7 @@ export function waterSurfaceMaterial({ ripples = true, opacity = 0.12, refract: 
     m.opacityNode = clamp(float(opacity * 0.6).add(fres.mul(0.45)), 0, 0.8);
     return m;
   }
-  // The Low preset keeps the old surface (U.surfaceDetail: a branch on a uniform, so the reads and the projections are not made
-  // there, and no shader is rebuilt when the preset changes): a dim constant for the room, the directional light's glint, the view
-  // bent by a fixed share of the ripples' slope.
+  // The Low preset bends the view by a fixed share of the ripples' slope (U.surfaceDetail: a branch on a uniform, no shader is rebuilt).
   // The reads of the rendered scene (its colour, and its depth for the refraction's check) are made here, once, outside the branch:
   // three.js copies the framebuffer for every such node a render, and nodes made inside an Fn are made again on every build of it.
   // Made inside the branch (and through viewportSafeUV, itself an Fn), the surface ran about sixteen copies of the depth buffer
@@ -515,23 +513,17 @@ export function waterSurfaceMaterial({ ripples = true, opacity = 0.12, refract: 
   const buv = getScreenPosition(bv, cameraProjectionMatrix);
   const onScreen = step(0.003, buv.x).mul(step(buv.x, 0.997)).mul(step(0.003, buv.y)).mul(step(buv.y, 0.997)).mul(step(bv.z, -1));
   const wallPic = screen(clamp(buv, vec2(0.003), vec2(0.997))).rgb;
+  // One mirror for every preset (27 Dec 2026). Low had a branch of its own that read values worked out only inside High's: its pools were a
+  // flat navy sheet. The mirror's read shares the one screen copy, so what Low still saves is the bent ray down to the floor (bentUV).
   m.colorNode = Fn(() => {
-    const seen = below.toVar();
-    const col = vec3(0).toVar();
-    If(high, () => {
-      // The lamp's own glint is its mirror image (the strip); the light it casts adds a soft sheen on the wavelets.
-      const glint = pow(rl, 60).mul(0.15).mul(U.daylight);
-      const wallAvg = vec3(0.05, 0.06, 0.045).mul(U.daylight.mul(0.8).add(0.2));
-      const wall = mix(wallAvg, wallPic, onScreen);
-      // (from under the surface, looking up through the front glass: the old dark room)
-      const above = step(U.waterLevel, cameraPosition.y);
-      const refl = mix(room, mix(room, wall, inTank).add(vec3(1, 0.97, 0.9).mul(lamp).mul(LAMP).mul(U.daylight)), above).add(glint);
-      col.assign(mix(seen.mul(vec3(0.94, 0.98, 0.98)), refl, fres).add(glint.mul(float(1).sub(fres))));
-    }).Else(() => {
-      const glint = pow(rl, 900).mul(6).add(pow(rl, 60).mul(0.25)).mul(U.daylight);
-      col.assign(mix(seen.mul(vec3(0.94, 0.98, 0.98)), room.add(glint), fres).add(glint.mul(float(1).sub(fres))));
-    });
-    return col;
+    // The lamp's own glint is its mirror image (the strip); the light it casts adds a soft sheen on the wavelets.
+    const glint = pow(rl, 60).mul(0.15).mul(U.daylight).toVar(), f = fres.toVar();
+    const wallAvg = vec3(0.05, 0.06, 0.045).mul(U.daylight.mul(0.8).add(0.2));
+    const wall = mix(wallAvg, wallPic, onScreen);
+    // (from under the surface, looking up through the front glass: the old dark room)
+    const above = step(U.waterLevel, cameraPosition.y);
+    const refl = mix(room, mix(room, wall, inTank).add(vec3(1, 0.97, 0.9).mul(lamp).mul(LAMP).mul(U.daylight)), above).add(glint);
+    return mix(below.mul(vec3(0.94, 0.98, 0.98)), refl, f).add(glint.mul(float(1).sub(f)));
   })();
   m.opacityNode = float(1);
   return m;

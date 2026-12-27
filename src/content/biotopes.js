@@ -304,6 +304,15 @@ export const BIOTOPES = {
     facts: ['A female guppy stores sperm and can drop several broods from one mating: a breeder who wants a known father starts with a virgin female.', 'Many male colours are carried on the Y chromosome and pass from father to son.'],
     hint: 'Warm, still water, a foam filter, java moss and floating plants for the fry.',
   },
+  display: {
+    id: 'display', name: 'Display tank (American rainforest mix)', country: 'a mix: Central and South America', level: 5,
+    animals: ['redeye', 'ember', 'oto', 'shrimp', 'springtail', 'isopod', 'fly'], plants: ['monstera', 'columnea', 'guzmania', 'neoregelia', 'tillandsia', 'bromeliad', 'begonia', 'fern', 'grass', 'frogbit', 'sword', 'vallisneria', 'heliconia', 'marcgravia'],
+    climate: { temp: [24, 28], humidity: [80, 95] },
+    features: ['bromeliad2'],
+    blurb: 'Most paludariums in living rooms are not a copy of one place: they bring together plants and animals that want the same warmth, damp and soft water. These all come from the rainforests of the Americas, but would not meet in the wild.',
+    facts: ['Red-eyed tree frogs are from Central America, ember tetras from the Araguaia basin in Brazil, hundreds of kilometres and a mountain range apart.', 'What matters to the animals is that their needs match: temperature, humidity, water and space.'],
+    hint: 'A waterfall, a planted wall and a clear pool, warm and damp.',
+  },
   litterjar: {
     id: 'litterjar', name: 'Forest-floor litter (hobby cultures)', country: 'origin not verified', level: 5,
     animals: ['purpleiso', 'springpink', 'isopod', 'springtail'], plants: ['fern', 'grass', 'javamoss'],
@@ -316,5 +325,9 @@ export const BIOTOPES = {
 };
 
 Object.assign(BIOTOPES, SHOWCASE_BIOTOPES);   // run "sets": the canyon's and the highland's real places
+
+// The climbers of each place (presets.js CLIMBERS has them on the walls of its sets).
+const CLIMB = { marcgravia: ['suriname', 'blackwater', 'costarica', 'bocas', 'cacao', 'bolivar', 'putumayo', 'trinidad', 'mataatlantica', 'choco', 'orinoco'], ivy: ['teutoburg', 'galicia', 'mittelgebirge'], pothos: ['korea', 'shan', 'satoyama'] };
+for (const [plant, places] of Object.entries(CLIMB)) for (const id of places) if (!BIOTOPES[id].plants.includes(plant)) BIOTOPES[id].plants = [...BIOTOPES[id].plants, plant];
 
 export const BIOTOPE_ORDER = ['suriname', 'blackwater', 'bocas', 'java', 'pacific', 'korea', 'china', 'xochimilco'];

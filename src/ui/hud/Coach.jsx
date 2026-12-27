@@ -9,7 +9,7 @@ export function Coach() {
   if (!c) return null;
   const skip = () => { if (c.tutorial) { ctx.director.tutorial.skip(); } S.coach.value = null; };
   return (
-    <div class="coach glass strong" role="status">
+    <div class={'coach glass strong' + (S.right.value ? '' : ' aside')} role="status">
       <div class="avatar">{c.event ? '!' : 'M'}</div>
       <div style={{ flex: 1, minWidth: 0 }}>
         <h6>{c.title}{c.total ? <span style={{ color: 'var(--faint)', fontWeight: 500, marginLeft: 8, fontSize: 11 }}>{c.step}/{c.total}</span> : null}</h6>

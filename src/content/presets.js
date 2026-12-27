@@ -153,6 +153,17 @@ for (const [id, s] of Object.entries(SETS)) Object.assign(PRESETS[id], s);
 // --- New sets (N15 batch 2): one per species not featured above. Each reuses a layout builder (`layout`) and lists its
 // place's own plants and animals; `tiers` default to the layout's.
 const NEW_SETS = {
+  // The tank of the title screen and the sandbox's first one (26 Dec 2026): a display tank as keepers build them, a mix from the forests of the
+  // Americas and not one place, and it says so. Composed after photographs of planted waterfall tanks (docs/DESIGN.md "The hero tank").
+  rainfalls: {
+    name: 'Rainforest falls', biotope: 'display', layout: 'cascade', featured: ['redeye', 'ember'], ref: 'standard',
+    place: 'A display tank: rainforest plants and animals of the Americas together, not one place', water: 0.4, climate: { temp: [24, 28], rh: [80, 95] }, env: { setpoint: 26, fogger: 0.25, drainage: 1, filterKind: 'canister' }, gear: ['fogger', 'filterCanister'],
+    blurb: 'A waterfall down a wall of shingle vine, bromeliads and orange columnea into a clear pool, with red-eyed tree frogs on the leaves and ember tetras under them.',
+    plants: ['monstera', 'columnea', 'guzmania', 'neoregelia', 'tillandsia', 'bromeliad', 'begonia', 'fern', 'grass', 'frogbit', 'sword', 'vallisneria', 'heliconia'], swap: { pothos: 'monstera', fernph: 'fern', weed: 'begonia', javafern: 'sword' },
+    flora: [['neoregelia', 5, 'wall'], ['guzmania', 3, 'wall'], ['columnea', 4, 'wall'], ['monstera', 3, 'wall'], ['fern', 10, 'ledge'], ['begonia', 4, 'ledge'], ['heliconia', 1, 'flat'], ['neoregelia', 3, 'ledge'], ['frogbit', 3, 'deep:4'], ['sword', 3, 'deep:6']],
+    animals: ['redeye', 'ember', 'oto', 'shrimp', 'springtail', 'isopod', 'fly'], stock: [['redeye', 4, 'ledge'], ['ember', 14, 'deep:5'], ['oto', 4, 'deep:4'], ['shrimp', 6, 'deep:3'], ['isopod', 6, 'land'], ['springtail', 20, 'land']],
+    tags: ['waterfall', 'tree frogs', 'fish', 'bromeliads', 'showpiece'], adjectives: ['Emerald', 'Rainy', 'Orchard', 'Misty', 'Hanging', 'Green'], noun: 'Falls',
+  },
   canopypool: {
     name: 'Tortuguero canopy pool', biotope: 'costarica', layout: 'reedpool', featured: ['redeye'], ref: 'tall',
     place: 'Caribbean lowland rainforest, Tortuguero, Costa Rica', water: 0.6, climate: { temp: [24, 28], rh: [80, 90] }, env: { setpoint: 26 },
@@ -354,10 +365,10 @@ const NEW_SETS = {
   },
   choco: {
     name: 'Chocó rainforest slope', biotope: 'choco', layout: 'suriname', featured: ['harlequin'], ref: 'standard',
-    place: 'Pacific rainforest, Chocó, western Colombia', water: 0.05, climate: { temp: [24, 28], rh: [85, 100] }, env: { setpoint: 26, fogger: 0.8 },
+    place: 'Pacific rainforest, Chocó, western Colombia', water: 0.05, climate: { temp: [24, 28], rh: [85, 100] }, env: { setpoint: 25, fogger: 1 },
     blurb: 'A wet Pacific forest slope in western Colombia: leaf litter, fallen and hollow logs, parrot heliconia and forest ginger in the understorey and a wall of crimson bromeliad-like rosettes, with harlequin poison frogs hunting on the litter.',
     plants: ['parrotheliconia', 'forestginger', 'hibiscus', 'crimsonfern', 'royalfern', 'guzmania', 'bromeliad', 'tillandsia', 'fern', 'grass'], swap: { pothos: 'forestginger', fernph: 'royalfern' },
-    flora: [['parrotheliconia', 2, 'flat'], ['forestginger', 3, 'flat'], ['hibiscus', 1, 'flat'], ['royalfern', 2, 'flat'], ['crimsonfern', 3, 'wall'], ['guzmania', 2, 'wall']],
+    flora: [['parrotheliconia', 2, 'flat'], ['forestginger', 3, 'flat'], ['hibiscus', 1, 'flat'], ['royalfern', 2, 'flat'], ['crimsonfern', 1, 'wall'], ['guzmania', 4, 'wall']],
     animals: ['harlequin', 'springtail', 'isopod', 'fly'], stock: [['harlequin', 4, 'land'], ['isopod', 8, 'land'], ['springtail', 20, 'land']],
     tags: ['dart frogs', 'leaf litter', 'bioactive', 'humid'], adjectives: ['Wet', 'Pacific', 'Leafy', 'Misty', 'Crimson', 'Green'], noun: 'Slope',
   },
@@ -396,7 +407,7 @@ const S1 = {
   boulderforest: { plus: { plants: ['tillandsia'], flora: [['tillandsia', 3, 'wall'], ['bromeliad', 3, 'wall'], ['grass', 3, 'bank']], stock: [['leucomelas', 4, 'land']] } },
   sierrapools: { plus: { plants: ['bromeliad', 'tillandsia', 'fern'], flora: [['bromeliad', 3, 'flat'], ['tillandsia', 3, 'wall'], ['fern', 2, 'flat']], stock: [['bumblebee', 5, 'bank']] } },
   beechseep: { ...COOL(18), env: { setpoint: 18, chill: 1, coolSet: 18, fogger: 0.5 }, gear: ['chiller', 'fogger'], pool: 0.5, plus: { plants: ['hartstongue'], flora: [['weed', 5, 'flat'], ['bilberry', 3, 'flat'], ['fernph', 4, 'flat'], ['hartstongue', 4, 'flat']] } },
-  oakpond: { ...COOL(18), plus: { stock: [['marbled', 3, 'bank']] } },
+  oakpond: { ...COOL(18), level: 0.3, plus: { stock: [['marbled', 3, 'bank']] } },
   frogpond: { ...COOL(18), pool: 1.0 },
   chinampa: { ...COOL(17), level: 0.5, pool: 1.2, rate: 60, bed: 'soil', plus: { plants: ['cattail'], flora: [['cattail', 4, 'edge'], ['frogbit', 6, 'deep:4'], ['vallisneria', 8, 'deep:8']] } },
   riverbank: { level: 0.45, rate: 420, rocks: 6, bed: 'gravel', plus: { plants: ['pothos', 'rotala', 'vallisneria', 'crypt'], flora: [['pothos', 6, 'wall'], ['vallisneria', 8, 'deep:8'], ['javamoss', 5, 'edge'], ['rotala', 6, 'deep:6'], ['crypt', 6, 'deep:6']] } },
@@ -430,7 +441,7 @@ applyS1(S1);
 // limnobium, sago, tussock) in the sets whose `needs` they answer. The panther really eats the Matano shrimp: a colony of 24 and a check.
 applyS1({
   reedpool: { featured: ['reedfrog', 'bedotia'], needs: [], plus: { animals: ['bedotia'], plants: ['aponogeton', 'pandanus'], flora: [['aponogeton', 4, 'deep:8'], ['pandanus', 2, 'edge']], stock: [['bedotia', 8, 'deep:5']] } },
-  matano: { env: { setpoint: 28 }, animals: ['panther', 'matanoshrimp', 'tylomelania'], featured: ['panther', 'tylomelania', 'matanoshrimp'], needs: [], plus: { stock: [['matanoshrimp', 24, 'deep:3'], ['tylomelania', 4, 'deep:5']] } },
+  matano: { env: { setpoint: 28, gh: 9, ph: 8 }, rate: 110, animals: ['panther', 'matanoshrimp', 'tylomelania'], featured: ['panther', 'tylomelania', 'matanoshrimp'], needs: [], plus: { stock: [['matanoshrimp', 24, 'deep:3'], ['tylomelania', 4, 'deep:5']] } },
   chinampa: { featured: ['axolotl', 'cambarellus'], animals: ['axolotl', 'cambarellus'], needs: ['ahuejote willow'], plus: { stock: [['cambarellus', 1, 'deep:4']] } },
   canopypool: { needs: [], plus: { plants: ['heliconia'], flora: [['heliconia', 2, 'flat']] } },
   aripo: { needs: [], plus: { plants: ['heliconia'], flora: [['heliconia', 2, 'flat']] } },
@@ -487,6 +498,15 @@ const HARDSCAPE = {
   orinoco: { stone: 'river', wood: 'hollow' },
 };
 for (const [id, h] of Object.entries(HARDSCAPE)) PRESETS[id].hardscape = h;
+
+// What climbs the background of each set, by where its place lies (26 Dec 2026; sim/generator.js Gen.clothe): Ficus pumila in east and south-east
+// Asia, Marcgravia in the rainforests of the Americas, ivy in Europe. [plant, how much of the wall: 1 a real planted wall]. A place with none keeps its bare rock.
+const CLIMBERS = {
+  pothos: { cascade: 1, stream: 0.8, swamp: 1, streambank: 0.8, matano: 0.5, riverbank: 0.8, klong: 0.6, shanpond: 0.4, mosspool: 0.7, moonlake: 0.5, cavemouth: 0.6, canyon: 0.6, satoyama: 0.8, karst: 0.5 },
+  marcgravia: { rainfalls: 1.5, suriname: 1, blackwater: 0.9, canopypool: 1, bocasslope: 1, cacaogrove: 1, boulderforest: 0.6, putumayo: 0.9, aripo: 0.8, atlantic: 0.9, choco: 1.1, orinoco: 0.7 },
+  ivy: { beechseep: 0.9, frogpond: 0.8, oakpond: 0.8, highland: 0.7 },
+};
+for (const [plant, sets] of Object.entries(CLIMBERS)) for (const [id, much] of Object.entries(sets)) { const P = PRESETS[id]; P.climber = [plant, much]; if (P.plants && !P.plants.includes(plant)) P.plants = [...P.plants, plant]; }
 
 export const PRESET_ORDER = ['cascade', 'suriname', 'blackwater', 'stream', 'karst', 'swamp', 'streambank', 'reedpool', 'matano', 'everglades', 'jar', ...Object.keys(NEW_SETS), 'canyon', 'highland'];
 

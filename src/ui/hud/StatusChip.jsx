@@ -23,14 +23,16 @@ export function assess(live) {
   const add = (id, level, text, fix, more) => concerns.push({ id, level, text, fix, more });
   const wScore = waterScore(e);
   const gauges = {
-    temp: hygro ? level3(e.temp, 20, 27, 3) : 'off',
+    temp: hygro ? level3(e.temp, Math.min(20, (e.setpoint ?? 20) - 1), Math.max(27, Math.min(30, (e.heater ? e.setpoint : 0) + 1)), 3) : 'off',
     hum: hygro ? level3(e.humidity, 70, 96, 12) : 'off',
     water: level3(wScore, 0.7, 1, 0.25),
   };
   const mist = { label: 'Mist', icon: 'drop', fn: Care.mist };
   if (hygro) {
-    if (e.temp > 27) add('hot', e.temp > 30 ? 'bad' : 'warn', hud.numbers ? `Too warm: ${e.temp.toFixed(1)}°C` : 'It is too warm in the tank', null, ['lab', 'temp']);
-    else if (e.temp < 20) add('cold', e.temp < 17 ? 'bad' : 'warn', hud.numbers ? `Too cool: ${e.temp.toFixed(1)}°C` : 'It is too cool in the tank', null, ['lab', 'temp']);
+    // (a tank whose thermostat is set for tropical animals is not too warm at its own set point: what each animal feels, it says itself)
+    const top = Math.max(27, Math.min(30, (e.heater ? e.setpoint : 0) + 1));
+    if (e.temp > top) add('hot', e.temp > 30 ? 'bad' : 'warn', hud.numbers ? `Too warm: ${e.temp.toFixed(1)}°C` : 'It is too warm in the tank', null, ['lab', 'temp']);
+    else if (e.temp < Math.min(20, (e.setpoint ?? 20) - 1)) add('cold', e.temp < 17 ? 'bad' : 'warn', hud.numbers ? `Too cool: ${e.temp.toFixed(1)}°C` : 'It is too cool in the tank', null, ['lab', 'temp']);
     if (e.humidity < 70) add('dry', e.humidity < 58 ? 'bad' : 'warn', hud.numbers ? `Air is dry: ${Math.round(e.humidity)}% humidity` : 'The air is too dry', mist, ['lab', 'humidity']);
     else if (e.humidity > 96) add('damp', 'warn', hud.numbers ? `Air is saturated: ${Math.round(e.humidity)}%` : 'The air is very damp', null, ['lab', 'humidity']);
   }
@@ -60,11 +62,14 @@ export function assess(live) {
     add('crowd:' + o.id, o.n > o.room * 1.5 ? 'bad' : 'warn', hud.numbers ? `${nm}: ${o.n} where about ${o.room} fit in this tank` : `Too many ${nm.toLowerCase()} for this tank`, null, ['codex', 'animal:' + o.id]);
   }
   if (live.plants.sick) add('plants', live.plants.sick > 2 ? 'warn' : 'warn', `${live.plants.sick} plant${live.plants.sick > 1 ? 's' : ''} struggling`, null, ['care']);
+  // A tank with nothing alive in it needs nothing yet: a new keeper's first minute is not an alarm.
+  const bare = !live.census.length && live.plants.n < 3;
+  if (bare) concerns.length = 0;
   concerns.sort((a, b) => (b.level === 'bad') - (a.level === 'bad'));
   const bad = concerns.some((c) => c.level === 'bad');
   const state = bad ? 'bad' : concerns.length ? 'warn' : 'good';
-  const label = bad ? 'In trouble' : concerns.length ? `Needs attention (${concerns.length})` : 'Thriving';
-  const short = bad ? 'Trouble' : concerns.length ? `Attention (${concerns.length})` : 'Thriving';
+  const label = bad ? 'In trouble' : concerns.length ? `Needs attention (${concerns.length})` : bare ? 'Ready to plant' : 'Thriving';
+  const short = bad ? 'Trouble' : concerns.length ? `Attention (${concerns.length})` : bare ? 'Ready' : 'Thriving';
   return { state, label, short, gauges, concerns };
 }
 

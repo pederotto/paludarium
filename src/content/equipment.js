@@ -281,7 +281,7 @@ export const WATER_SOURCES = {
   soft: { name: 'Rain or RO water', ph: 6.6, gh: 1, blurb: 'Soft and slightly acid, like a rainforest stream. Shrimp molt badly in it.' },
   remin: { name: 'RO water, remineralised', ph: 7.1, gh: 6, blurb: 'Soft water with the minerals shrimp need added back: GH about 6.' },
   peat: { name: 'Rain or RO water over peat', ph: 6.0, gh: 1, tannin: 8, blurb: 'Soft, acid and stained the colour of tea, like a rainforest blackwater. For tetras and corydoras; shrimp and snails do badly in it.' },
-  hard: { name: 'Hard lake water', ph: 8.2, gh: 14, blurb: 'Hard and alkaline, like the rift lakes of Sulawesi: for panther crabs.' },
+  hard: { name: 'Hard lake water', ph: 8.2, gh: 11, blurb: 'Hard and alkaline, like the rift lakes of Sulawesi: for panther crabs.' },
 };
 export const sourceOf = (E) => WATER_SOURCES[E.waterSource] ?? WATER_SOURCES.tap;
 

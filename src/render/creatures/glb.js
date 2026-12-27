@@ -22,7 +22,7 @@ import { getFile } from '../../util/netfile.js';
 
 // The vertex attributes a creature model keeps (everything else in the file is dropped): the bake's rig, skin binding (two and four
 // bones a vertex) and muscle binding. tests/glb-keep.test.mjs checks every attribute the bakes write is here.
-export const KEEP = ['position', 'normal', 'uv', 'color', '_rig', '_skin', '_skinx', '_musc', '_musu'];
+export const KEEP = ['position', 'normal', 'uv', 'color', '_rig', '_skin', '_skinx', '_musc', '_musu', '_head'];
 
 const base = new URL(`${import.meta.env.BASE_URL}assets/creatures/`, location.href);
 let manifestPromise = null;
@@ -99,6 +99,7 @@ function bakedRig(geo, legDiv = 8) {
   }
   geo.setAttribute('rig', new THREE.BufferAttribute(rig, 4));
   geo.deleteAttribute('_rig');
+  if (geo.attributes._head) { geo.setAttribute('head', geo.attributes._head); geo.deleteAttribute('_head'); }      // (a fish's jaw and gill covers: tools/fish/headcut.mjs)
   geo.deleteAttribute('matId');
   // The runtime skin binding of a model with a skeleton (tools/bake-creature.mjs `_SKIN`: bone ids / 32 and the first bone's weight),
   // back to whole bone ids: render/creatures/skin.js.

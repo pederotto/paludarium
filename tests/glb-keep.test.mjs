@@ -12,7 +12,7 @@ test('the loader keeps every attribute the bakes write', () => {
   const written = new Set();
   // (a bake missing from this list fails, not skipped: C1b round 3, item 17; and an attribute named through a variable is caught by the
   // second pattern, any '_NAME' string in a bake)
-  for (const f of ['tools/bake-creature.mjs', 'tools/bake-frogpose.mjs', 'tools/bake-lizard.mjs', 'tools/rig/muscles.mjs']) {
+  for (const f of ['tools/bake-creature.mjs', 'tools/bake-frogpose.mjs', 'tools/bake-lizard.mjs', 'tools/rig/muscles.mjs', 'tools/fish/build.mjs', 'tools/fish/cut-scans.mjs']) {
     assert.ok(fs.existsSync(new URL(`../${f}`, import.meta.url)), `${f} is gone: update this list`);
     for (const m of read(f).matchAll(/setAttribute\('(_[A-Z0-9_]+)'/g)) written.add(m[1]);
     for (const m of read(f).matchAll(/'(_(?:SKIN|SKINX|RIG|MUSC|MUSU|[A-Z]{3,6}))'/g)) written.add(m[1]);

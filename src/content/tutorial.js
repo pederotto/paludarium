@@ -3,7 +3,7 @@
 // game.events ('edit', 'placed', 'looked') or the career.
 
 export const TUTORIAL = [
-  { id: 'look', title: 'Look around', text: 'This is your jar: a sealed glass world. Drag with the mouse (or one finger) to turn it, scroll or pinch to zoom, and click anything to learn about it.', hint: 'Drag to orbit the jar.', done: (m, f) => f.looked },
+  { id: 'look', title: 'Look around', text: 'This is your first jar. Mira has laid the soil, a mossy stone, a root and one young fern; the rest is up to you. Drag to turn it, scroll to come closer, and click anything to learn about it.', hint: 'Drag to orbit the jar.', done: (m, f) => f.looked },
   { id: 'sculpt', title: 'Shape the ground', text: 'Choose Sculpt on the left and drag over the soil to raise a small hill. A landscape with height gives plants different spots: high and dry, low and damp.', hint: 'Pick the Sculpt tool, then drag on the ground.', highlight: 'tool:sculpt', done: (m, f) => f.edit?.sculpt },
   { id: 'paint', title: 'Paint some moss', text: 'Moss grows where the air is damp and the light is soft. Choose Paint, pick Moss, and brush a patch on the soil and the back wall. Watch it spread over the next days.', hint: 'Pick Paint, choose Moss, brush a patch.', highlight: 'tool:paint', done: (m, f) => f.edit?.paint },
   { id: 'stone', title: 'Place a stone', text: 'Every good scape starts with hardscape. Pick Hardscape and click the ground to place a mossy boulder. Try three of different sizes: odd numbers look natural.', hint: 'Pick Hardscape and click the ground.', highlight: 'tool:rock', done: (m, f) => f.placed?.piece },

@@ -120,6 +120,8 @@ export const PLANTS = {
   grass: { name: 'Grass tuft', price: 2, rank: 1 },
   weed: { name: 'Creeping jenny', price: 3, rank: 1 },
   pothos: { name: 'Creeping fig', price: 4, rank: 1 },
+  ivy: { name: 'Ivy', price: 4, rank: 1 },
+  marcgravia: { name: 'Shingle vine', price: 9, rank: 2 },
   fern: { name: 'Fern', price: 5, rank: 1 },
   oldfern: { name: 'Fern (low-poly)', price: 5, rank: 1, hidden: true },
   vallisneria: { name: 'Vallisneria', price: 5, rank: 2 },

@@ -44,10 +44,10 @@ export const QUALITY = {
 
 // The look of the picture: everything here is live-adjustable uniforms.
 export const GRADE = {
-  exposure: uniform(1.15),
-  saturation: uniform(1),
-  contrast: uniform(1),
-  vignette: uniform(0.25),
+  exposure: uniform(1.7),
+  saturation: uniform(1.12),
+  contrast: uniform(1.04),
+  vignette: uniform(0.12),
   bloomStrength: uniform(0.24),
   // Depth of field (photo mode).
   focus: uniform(70),

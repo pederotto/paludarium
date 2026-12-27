@@ -29,7 +29,7 @@ function MenuPop() {
   return (
     <div class="menupop glass strong" role="menu" aria-label="Menu" data-testid="menupop">
       {item('home', 'Home', 'Save and go back to the title screen', run(() => busy('Saving…', () => ctx.director.goHome())))}
-      {item('check', 'Save now', 'Keep this game safe in your browser', run(async () => { await ctx.director.save(); toast('Game saved.', 'good'); }))}
+      {item('check', 'Save now', 'Keep this game safe on this computer', run(async () => { await ctx.director.save(); toast('Game saved.', 'good'); }))}
       {item('settings', 'Settings', 'Graphics, sound and realism', run(() => openModal('settings')))}
       {item('eye', 'Full screen', 'Give the tank the whole screen', run(toggleFullscreen), DISPLAY.value.fs)}
       {item('sparkles', 'Zen mode', 'Hide the interface (Esc to return)', run(toggleZen))}

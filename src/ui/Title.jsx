@@ -17,29 +17,29 @@ export function Title() {
       {view === 'menu' ? <Menu go={setView} /> : view === 'kids' ? null : <Generated back={() => setView('menu')} />}
       {view === 'kids' ? <KidsWorlds back={() => setView('menu')} /> : null}
       <div class="foot">
-        <span>{S.backend.value}</span><span>·</span><span>three.js WebGPU</span><span>·</span>
-        <a href="https://github.com/pederotto/paludarium" target="_blank" rel="noopener" style={{ color: 'inherit' }}>source</a>
+        <span>Version {__APP_VERSION__}</span><span>·</span>
+        <a href={`${import.meta.env.BASE_URL}credits.txt`} target="_blank" rel="noopener" style={{ color: 'inherit' }}>Credits and licences</a>
       </div>
     </div>
   );
 }
 
-// The three-card choice of how to play: Kids opens the Kids' corner, Explorer and Naturalist set the mode of the next tank (remembered).
-function ModeCards({ go }) {
-  const cur = S.mode.value;
+// How the next tank plays (remembered; Settings has it too): one line, so the first screen asks one question, not four.
+function Realism() {
+  const cur = S.mode.value === 'kids' ? 'explorer' : S.mode.value, m = MODES[cur];
   return (
-    <div class="modecards" role="radiogroup" aria-label="How do you want to play?">
-      {['kids', 'explorer', 'naturalist'].map((id) => {
-        const m = MODES[id];
-        return (
-          <button key={id} class={'modecard' + (id === cur ? ' on' : '')} {...(id === 'kids' ? { 'aria-label': "Kids' corner" } : { role: 'radio', 'aria-checked': id === cur })} onClick={() => (id === 'kids' ? go('kids') : setMode(id, { quiet: true }))}>
-            <b>{m.name}</b><i>{m.tag}</i><span>{m.blurb}</span>
-          </button>
-        );
-      })}
+    <div class="realism">
+      <div class="seg" role="radiogroup" aria-label="How realistic?">
+        {['explorer', 'naturalist'].map((id) => <button key={id} role="radio" aria-checked={id === cur} class={id === cur ? 'on' : ''} onClick={() => setMode(id, { quiet: true })}>{MODES[id].name}</button>)}
+      </div>
+      <p>{m.blurb}</p>
     </div>
   );
 }
+
+const Entry = ({ icon, title, sub, primary, onClick }) => (
+  <button class={'btn entry' + (primary ? ' primary' : '')} onClick={onClick}><Icon name={icon} size={20} /><span><b>{title}</b><small>{sub}</small></span></button>
+);
 
 function Menu({ go }) {
   const meta = ctx.meta;
@@ -47,16 +47,19 @@ function Menu({ go }) {
   return (
     <div class="box">
       <h1 class="serif">Paludarium</h1>
-      <p class="tag-line">Build living worlds of moss, stone and water. Learn how real terrariums and paludariums work by keeping one alive.</p>
-      <ModeCards go={go} />
+      <p class="tag-line">Build a living world of moss, stone and water. Then keep it alive.</p>
       <div class="menu">
-        {meta ? <button class="btn primary" onClick={() => start.continue()}><Icon name="play" size={16} />Continue · {meta.name}<span style={{ opacity: 0.7, fontWeight: 500, marginLeft: 'auto' }}>day {meta.day}</span></button> : null}
-        <button class={'btn' + (meta ? '' : ' primary')} onClick={() => start.career()}><Icon name="sprout" size={16} />New career<span style={{ opacity: 0.6, fontWeight: 500, marginLeft: 'auto' }}>learn as you build</span></button>
-        <button class="btn" onClick={() => go('gen')}><Icon name="wand" size={16} />Start from a generated terrarium<span style={{ opacity: 0.6, fontWeight: 500, marginLeft: 'auto' }}>sandbox</span></button>
-        <button class="btn" onClick={() => start.sandbox('starter')}><Icon name="mountain" size={16} />Sandbox: the starter paludarium</button>
-        <button class="btn" onClick={() => start.sandbox('empty')}><Icon name="grid" size={16} />Sandbox: an empty tank</button>
-        <button class="btn ghost" onClick={() => openModal('settings')}><Icon name="settings" size={16} />Settings</button>
+        {meta ? <Entry primary icon="play" title="Continue" sub={`${meta.name}, day ${meta.day}`} onClick={() => start.continue()} /> : null}
+        <Entry primary={!meta} icon="sprout" title="New career" sub="Start with a jar of moss, work up to a rainforest" onClick={() => start.career()} />
+        <Entry icon="waterfall" title="Ready-made worlds" sub="Real places, planted and stocked for you" onClick={() => go('gen')} />
+        <Entry icon="mountain" title="Sandbox" sub="The starter paludarium, with everything unlocked" onClick={() => start.sandbox('starter')} />
+        <div class="more">
+          <button class="btn ghost sm" onClick={() => start.sandbox('empty')}><Icon name="grid" size={14} />Empty tank</button>
+          <button class="btn ghost sm" onClick={() => go('kids')}><Icon name="smile" size={14} />Kids' corner</button>
+          <button class="btn ghost sm" onClick={() => openModal('settings')}><Icon name="settings" size={14} />Settings</button>
+        </div>
       </div>
+      <Realism />
     </div>
   );
 }
@@ -77,8 +80,8 @@ function Generated({ back }) {
   return (
     <div class="box" style={{ maxWidth: 640 }}>
       <button class="btn ghost sm" onClick={back}><Icon name="chevronL" size={14} /> Back</button>
-      <h1 class="serif" style={{ fontSize: 'clamp(30px, 4.5vw, 46px)', marginTop: 8 }}>Generated terrariums</h1>
-      <p class="tag-line" style={{ marginTop: 8 }}>Each one is composed, planted and stocked for you, then left running. Every seed is different.</p>
+      <h1 class="serif" style={{ fontSize: 'clamp(30px, 4.5vw, 46px)', marginTop: 8 }}>Ready-made worlds</h1>
+      <p class="tag-line" style={{ marginTop: 8 }}>Each one is built after a real place, planted, stocked and left running. The dice give you another version of it.</p>
       <div class="seg tiers">{TANK_ORDER.map((t) => <button key={t} class={tier === t ? 'on' : ''} onClick={() => setTier(t)}>{TANKS[t].name.split(' ')[0]}</button>)}</div>
       <TankLineup pick={tier} onPick={setTier} />
       <p class="tank-size"><b>{TANKS[tier].name}</b> · {sizeText(TANKS[tier])}{TANKS[tier].closed ? ' · sealed' : ''} <span class="key">· the bar is 30 cm</span></p>

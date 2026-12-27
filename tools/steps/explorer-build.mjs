@@ -12,11 +12,11 @@ export default async (page, shot, name) => {
   const says = () => page.evaluate(() => [...document.querySelectorAll('.toasts > *')].map((e) => e.textContent).join(' | '));
   const tap = async (x, z) => { const p = await scr(x, z); taps++; await page.mouse.click(p.x, p.y); await page.waitForTimeout(500); };
 
-  await page.waitForSelector('.modecard', { timeout: 90000 });
+  await page.waitForSelector('.realism button', { timeout: 90000 });
   await page.waitForTimeout(800);
   await shot('e0-title');
-  await page.locator('.modecard', { hasText: mode === 'explorer' ? 'Explorer' : 'Naturalist' }).click({ force: true });
-  await page.getByRole('button', { name: /Sandbox: the starter paludarium/ }).click({ force: true });
+  await page.locator('.realism button', { hasText: mode === 'explorer' ? 'Explorer' : 'Naturalist' }).click({ force: true });
+  await page.getByRole('button', { name: /starter paludarium/ }).click({ force: true });
   await page.waitForFunction(() => document.querySelector('.rail'), null, { timeout: 90000 });
   await page.waitForTimeout(3000);
   await page.evaluate(() => { const W = window.game.world; W.plants.clear(); W.animals.clear(); W.decor.clear(); W.groundChanged(); });

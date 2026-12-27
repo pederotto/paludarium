@@ -57,7 +57,7 @@ import { PLANS } from '../../util/bodyplan.js';
 import { requestBody } from './meshpool.js';
 import { creatureMaterial, qrot, rig2Unpack } from './material.js';
 import { skeletonRig, poseBones, poseStroke, ROW_FLOATS } from './skeleton.js';
-import { SpineRows, spineFinish, spineVertex } from './fishskel.js';
+import { SpineRows, spineFinish, spineVertex, headVertex, headNormal } from './fishskel.js';
 import { SKIN, boneData, boneTexture, rows, live, skinGeometry, skinVertex } from './skin.js';
 
 // anim.w carries the hop extension and, above it, the packed pose bits (packAnim, in util/gait.js, which says how).
@@ -145,7 +145,7 @@ export class CreatureMesh {
     } else if (this.bones) {
       // a fish: a1 is half the sweep of its tail tip (cm), st the bend along its body (sim/fishspine.js) or null
       const amp = a1;
-      a1 = this.bones.put(a0, amp, st);
+      a1 = this.bones.put(a0, amp, st, b0, b1, b2, b3);      // (b0 … b3: the head's pose, util/fishhead.js)
       if (this.finish.finFlow) a3 = amp;
     }
     this.iAnim.setXYZW(i, a0, a1, a2, a3);
@@ -194,6 +194,7 @@ function hasTranslucent(geometry, finish) {
 // A mesh without the rig attribute (or without four legs) gets neither.
 function turnFinish(finish, geometry) {
   if (finish.spine) { finish = { ...finish, spine: spineFinish(finish.spine, geometry) }; if (!finish.spine) delete finish.spine; }
+  if (finish.head && !(geometry.attributes.head && finish.spine)) { finish = { ...finish }; delete finish.head; }      // (only the fine mesh has a head that opens)
   if (!finish.turnSweep && !(finish.rig2 && finish.rig2.len == null)) return finish;
   const P = geometry.attributes.position?.array, R = geometry.attributes.rig?.array;
   const out = { ...finish };
@@ -263,6 +264,7 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
   // runs along the flank as it swims (left as modelled, a beating tail was lit as if still). anim.y is its row of poses.
   const bones = skin || side ? null : finish.spine ?? null;
   const vSlope = bones ? varyingProperty('float', 'vSlope') : null;     // how far round the bent body has turned at this vertex (radians about y)
+  const jaws = bones ? finish.head ?? null : null, vHead = jaws ? varyingProperty('vec2', 'vHead') : null;     // (the jaw's and the gill cover's turn, for the normal)
   const vCurl = inv?.curl ? varyingProperty('float', 'vCurl') : null;   // the curl's angle at this vertex, for its normal
   m.positionNode = Fn(() => {
     const spine = rig.x, leg = rig.y, legT = rig.z;
@@ -522,6 +524,7 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
         const wv = spine.mul(wave * 3.14159).sub(anim.x).toVar(), prof = spine.mul(spine.mul(ENVELOPE[2]).add(ENVELOPE[1])).add(ENVELOPE[0]);
         p.x.addAssign(sin(wv.add(lagF)).sub(sin(wv)).mul(anim.w).mul(prof));
       }
+      if (jaws) { const hv = headVertex(p, jaws); vHead.assign(hv.turn); varyingProperty('vec2', 'vOpen').assign(hv.open); p.assign(hv.pos); }
       const bv = spineVertex(p, bones);
       vSlope.assign(bv.ang);
       return qrot(q, bv.pos.mul(iPos.w)).add(iPos.xyz);
@@ -529,9 +532,11 @@ function buildPass(finish, wave, legLift, legStride, textures, pass, legAxis = '
     return qrot(q, p.mul(iPos.w)).add(iPos.xyz);
   })();
   // A curled body turns its normals with it (about x, by the angle at the vertex), or a rolled isopod is lit as if still flat.
-  const curl = (v) => (vSlope ? vec3(v.x.mul(cos(vSlope)).add(v.z.mul(sin(vSlope))), v.y, v.z.mul(cos(vSlope)).sub(v.x.mul(sin(vSlope)))) : vCurl ? vec3(v.x, v.y.mul(cos(vCurl)).sub(v.z.mul(sin(vCurl))), v.z.mul(cos(vCurl)).add(v.y.mul(sin(vCurl)))) : v);
+  const curl = (v0) => { const v = vHead ? headNormal(v0, vHead).toVar() : v0; return bodyCurl(v); };
+  const bodyCurl = (v) => (vSlope ? vec3(v.x.mul(cos(vSlope)).add(v.z.mul(sin(vSlope))), v.y, v.z.mul(cos(vSlope)).sub(v.x.mul(sin(vSlope)))) : vCurl ? vec3(v.x, v.y.mul(cos(vCurl)).sub(v.z.mul(sin(vCurl))), v.z.mul(cos(vCurl)).add(v.y.mul(sin(vCurl)))) : v);
   const nView = transformNormalToView(qrot(q, curl(n)));
-  m.normalNode = nmap ? nmap(nView) : nView;                  // a body with a baked normal map (skin relief) perturbs it; none: unchanged
+  const inside = jaws ? float(1).sub(smoothstep(0.4, 0.5, abs(matId.sub(5)))) : null;      // (the flesh of mouth and gills: no picture of the skin on it. A blend: a select put the map's own sums in a branch and the skin came out black)
+  m.normalNode = nmap ? (inside ? mix(nmap(nView), nView, inside) : nmap(nView)) : nView;                  // a body with a baked normal map (skin relief) perturbs it; none: unchanged
   // The clear coat gets the turned normal too: left alone, three.js lights it with the mesh's own normal in the model's unturned
   // frame, so on any animal not facing the default way the coat's highlights, reflections and Fresnel rim sat in the wrong places
   // (lit where the skin faced away: the chrome streaks and grazing glow on frogs).
@@ -584,7 +589,7 @@ export class CreatureLOD {
     if (this._lo || this.removed) return;
     const opts = this.opts;
     this._lo = new CreatureMesh(this.scene, geo, opts);
-    if (opts.hiGeometry) this.hi = new CreatureMesh(this.scene, opts.hiGeometry, { ...opts, material: this._lo.material });
+    if (opts.hiGeometry) this.hi = new CreatureMesh(this.scene, opts.hiGeometry, opts.hiGeometry.attributes.head ? opts : { ...opts, material: this._lo.material });      // (a head that opens has its own shader)
     else if (this.def && HI.has(this.def)) this.hi = new CreatureMesh(this.scene, HI.get(this.def), { ...opts, material: this._lo.material });
     else if (this.pendingHi) this.setHi(this.pendingHi);
     this.pendingHi = null;

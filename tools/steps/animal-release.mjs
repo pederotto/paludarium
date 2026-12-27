@@ -4,9 +4,9 @@
 //   node tools/shot.mjs --url=http://127.0.0.1:4890/ --only=desktop --steps=tools/steps/animal-release.mjs --wait=2500
 export default async (page, shot, name) => {
   if (name !== 'desktop') return;
-  await page.waitForSelector('.modecard', { timeout: 90000 });
-  await page.locator('.modecard', { hasText: 'Explorer' }).click({ force: true });
-  await page.getByRole('button', { name: /Sandbox: the starter paludarium/ }).click({ force: true });
+  await page.waitForSelector('.realism button', { timeout: 90000 });
+  await page.locator('.realism button', { hasText: 'Explorer' }).click({ force: true });
+  await page.getByRole('button', { name: /starter paludarium/ }).click({ force: true });
   await page.waitForFunction(() => document.querySelector('.rail'), null, { timeout: 90000 });
   await page.waitForTimeout(3000);
   await page.evaluate(() => { const W = window.game.world; W.plants.clear(); W.animals.clear(); W.decor.clear(); W.groundChanged(); });

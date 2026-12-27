@@ -21,7 +21,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, attribute, positionLocal, normalLocal, vec2, vec3, float, bool, sin, sqrt, mix, select, abs, max, normalize, dot, transformNormalToView,
-  cross, time, cameraPosition, positionWorld, pow, smoothstep, texture, uv, length, floor, varying, fwidth,
+  cross, time, cameraPosition, positionWorld, pow, smoothstep, texture, uv, length, floor, varying, varyingProperty, fwidth,
   dFdx, dFdy, positionView, inverseSqrt,
 } from 'three/tsl';
 import { noise3 } from '../noise3.js';
@@ -210,7 +210,16 @@ export function creatureMaterial(finish = {}, { map = null, normalMap = null, ro
   // the scales, so the flank takes its colour from the light round the fish; R is structural colour, platelets spaced to mirror one hue, which
   // slides toward `iriTo` (a tint) as you look along them; G roughness.
   const S = f.fishSkin && roughnessMap ? texture(roughnessMap, uv()) : null;
-  if (S) color = mix(color, color.mul(mix(vec3(1, 1, 1), vec3(...(f.iriTo ?? [0.7, 1.2, 1.1])), float(1).sub(ndv).mul(1.6).clamp(0, 1))), S.r);
+  // finish.head: a fish whose mouth and gill covers open (tools/fish/headcut.mjs). What is inside is id 5: uv.x how deep it lies, uv.y 0 the mouth, 1 the
+  // gills: rows of blood-red filaments. No light finds its way deep in.
+  const open = f.head ? varyingProperty('vec2', 'vOpen') : null;      // (radians the jaw and the gill covers are open: a shut mouth is dark inside)
+  const flesh = f.head ? select(gloss, float(1), float(0)) : null, skinOnly = flesh ? float(1).sub(flesh) : float(1);
+  if (flesh) {
+    const t = uv(), deep = t.x.clamp(0, 1), row = sin(P.z.mul(2 * Math.PI * 26 / f.head.unit)).mul(0.5).add(0.5);
+    const mouth = mix(mix(vec3(0.27, 0.17, 0.13), vec3(0.4, 0.15, 0.13), smoothstep(0.02, 0.25, deep)), vec3(0.02, 0.005, 0.005), smoothstep(0.15, 0.85, deep)).mul(smoothstep(0.0, 0.3, open.x).mul(0.85).add(0.15)), gill = mix(vec3(0.42, 0.028, 0.03), vec3(0.03, 0.002, 0.003), smoothstep(0.1, 0.95, deep)).mul(row.mul(0.55).add(0.6)).mul(smoothstep(0.0, 0.25, open.y).mul(0.8).add(0.2));
+    color = mix(color, mix(mouth, gill, smoothstep(0.45, 0.55, t.y)), flesh);
+  }
+  if (S) color = mix(color, color.mul(mix(vec3(1, 1, 1), vec3(...(f.iriTo ?? [0.7, 1.2, 1.1])), float(1).sub(ndv).mul(1.6).clamp(0, 1))), S.r.mul(skinOnly));
   const film = vec3(sin(ndv.mul(9).add(0.0)), sin(ndv.mul(9).add(2.1)), sin(ndv.mul(9).add(4.2))).mul(0.5).add(0.5);
   color = select(iri, mix(base, film.mul(base.add(0.35)), 0.55), color);
   if (A) color = mix(color, A.col, A.k);
@@ -224,7 +233,7 @@ export function creatureMaterial(finish = {}, { map = null, normalMap = null, ro
   // Membranes glow a little where the lamp shines through them; the film stripe fluoresces.
   let emis = emissive.add(select(fin, base.mul(0.12), select(glass, base.mul(0.1), select(iri, film.mul(0.22), vec3(0)))));
   // (platelets throw back nearly all the light of their colour, which a painted surface cannot: a little of it is given back here, by daylight only)
-  if (S) emis = emis.add(wc.mul(1.6).mul(S.r).mul(U.daylight.mul(0.9).add(0.04)).mul(f.iriGlow ?? 0.3));
+  if (S) emis = emis.add(wc.mul(1.6).mul(S.r).mul(skinOnly).mul(U.daylight.mul(0.9).add(0.04)).mul(f.iriGlow ?? 0.3));
   emis = emis.add(vec3(0.05, 0.053, 0.056).mul(meniscus).mul(U.daylight.mul(0.85).add(0.15)));
   if (A) emis = emis.add(vec3(1, 1, 0.96).mul(A.glint(nW, toEye)).mul(1.6));
   const skinK = select(is(id, 0), float(1), float(0)).mul(eyeOff);              // plain skin, not the eyes
@@ -260,7 +269,8 @@ export function creatureMaterial(finish = {}, { map = null, normalMap = null, ro
   }
   if (A) { rough = mix(rough, float(0.06), A.k); coat = mix(coat, float(0.8), A.k); coatRough = mix(coatRough, float(0.04), A.k); }
   let metal = select(iri, float(0.25), float(0));
-  if (S) { rough = mix(S.g, rough, A ? A.k : float(0)); metal = S.b.mul(f.silver ?? 0.7).mul(eyeOff); }
+  if (S) { rough = mix(S.g, rough, A ? A.k : float(0)); metal = S.b.mul(f.silver ?? 0.7).mul(eyeOff).mul(skinOnly); }
+  if (flesh) { rough = mix(rough, float(0.42), flesh); coat = coat.mul(skinOnly); }
   m.roughnessNode = rough;
   m.metalnessNode = metal;
   m.clearcoatNode = coat;

@@ -2,6 +2,7 @@
 // The pictures of the ground (public/assets/ground/g_*.webp): colour, and in the alpha channel the height (0.25 a gap between grains … 1 the top
 // of a stone), which the terrain material uses for relief and to let one ground run between the stones of the next (render/shaders.js).
 //   sands    built grain by grain at true size: a 6 cm tile is 512 px, so half a millimetre is four pixels. Grain sizes and minerals per sand below.
+//   soils    built crumb by crumb, strand by strand (SOIL below).
 //   others   the real photographs the game already has (Poly Haven CC0, SeedThree MIT; CREDITS.md), brought to the wet or dry colour of that ground.
 // They replace thirteen pictures cut from the colour maps of generated landscape models: those maps are patchworks, and a tile of one is a quilt of
 // rectangles (25 Dec 2026; kept in art-src/ground-retired/).
@@ -38,12 +39,12 @@ function grains(buf, { cell, keep = 1, lift = 0, minerals, seed, light = [-0.5, 
     for (let c = 0; c < 3; c++) buf[o + c] = best.c[c] * s * rim; buf[o + 3] = Math.min(1, lift + (1 - lift) * top);
   }
 }
-const quartz = (dark, stain) => [[0.46, hex(0xe6dfd0), 0.8], [0.2, hex(0xd2c6b0), 0.5], [0.12 + stain, hex(0xd0a878), 0.4], [0.1, hex(0xc4a48c), 0.2], [0.06, hex(0xa8a098), 0.3], [dark, hex(0x4a4038), 0], [1, hex(0xeee9dd), 0.9]];
+const quartz = (dark, stain) => [[0.46, hex(0xcfc4ae), 0.8], [0.2, hex(0xbcae94), 0.5], [0.12 + stain, hex(0xd0a878), 0.4], [0.1, hex(0xc4a48c), 0.2], [0.06, hex(0xa8a098), 0.3], [dark, hex(0x4a4038), 0], [1, hex(0xd9d0bd), 0.9]];
 const SAND = {
   // White quartz sand of rivers and planted tanks: 0.3 to 0.8 mm, a scatter of 1.5 mm grains.
   g_sand_quartz: { gap: hex(0x6e6250), layers: [{ cell: 4, minerals: quartz(0.03, 0.03), seed: 11 }, { cell: 8, keep: 0.2, lift: 0.3, minerals: quartz(0.06, 0.06), seed: 31 }, { cell: 16, keep: 0.03, lift: 0.5, minerals: quartz(0.1, 0.1), seed: 51 }], drift: 0.06 },
   // Brown river sand of streams in the forest: more iron stain, more dark grains, a coarser scatter.
-  g_sand_river: { gap: hex(0x4a3c2c), layers: [{ cell: 4, minerals: [[0.3, hex(0xc4b498), 0.6], [0.28, hex(0xb08c60), 0.3], [0.2, hex(0x94785a), 0.2], [0.12, hex(0x5c5046), 0], [1, hex(0xdcd2be), 0.8]], seed: 17 }, { cell: 8, keep: 0.3, lift: 0.3, minerals: quartz(0.12, 0.16), seed: 37 }, { cell: 16, keep: 0.06, lift: 0.5, minerals: quartz(0.2, 0.16), seed: 57 }], drift: 0.08 },
+  g_sand_river: { gap: hex(0x4a3c2c), layers: [{ cell: 4, minerals: [[0.34, hex(0xa39478), 0.6], [0.3, hex(0x957650), 0.3], [0.2, hex(0x7c654b), 0.2], [0.12, hex(0x5c5046), 0], [1, hex(0xb5a88e), 0.8]], seed: 17 }, { cell: 8, keep: 0.3, lift: 0.3, minerals: quartz(0.12, 0.16), seed: 37 }, { cell: 16, keep: 0.06, lift: 0.5, minerals: quartz(0.2, 0.16), seed: 57 }], drift: 0.08 },
   // Fine desert sand, every grain with a skin of iron oxide.
   g_sand_desert: { gap: hex(0x7a5230), layers: [{ cell: 4, minerals: [[0.5, hex(0xd8a468), 0.3], [0.3, hex(0xc88c50), 0.2], [0.15, hex(0xe6c490), 0.5], [1, hex(0x7a5038), 0]], seed: 13 }], drift: 0.05 },
 };
@@ -56,10 +57,6 @@ function sand({ gap, layers, drift }) {
 
 // A photograph as another ground: its light and dark kept (in the logarithm, times `contrast`), its mean brought to `mean`, its own hues kept by `hue`.
 const PHOTO = {
-  g_soil_forest: { from: 'forest_ground_04.jpg', hue: 1 },
-  g_soil_red: { from: 'forest_ground_04.jpg', mean: 0x74452c, contrast: 1.05, hue: 0.35 },          // laterite clay, damp
-  g_soil_mud: { from: 'forest_ground_04.jpg', mean: 0x44352a, contrast: 0.8, hue: 0.4 },             // black river mud with bits in it
-  g_soil_dry: { from: 'soil.jpg', mean: 0x9a7a58, contrast: 0.85, hue: 0.5 },
   g_gravel_grey: { from: 'gravel.jpg', hue: 1 },
   g_gravel_river: { from: 'gravel.jpg', mean: 0x8c7f70, contrast: 0.95, hue: 0.9, warm: 0.5 },
   g_scree_lime: { from: 'gravel.jpg', mean: 0x8c8a82, contrast: 0.9, hue: 0.4 },
@@ -117,8 +114,51 @@ function moss({ cell, leaf, low, mid, top, old, seed }) {
   return buf;
 }
 
+// Terrarium soil, bit by bit (27 Dec 2026; before, a photograph of a gravel road tinted olive, red and brown: every bank read as a building site).
+// What keepers mix and what lies under a rainforest's litter is alike from above: near-black crumbs of humus, strands of tree fern and coir, chips
+// of bark, some charcoal, a few shreds of dead leaf. A 12 cm tile, so 43 pixels are a centimetre. n: how many of each on the tile.
+const SOIL = {
+  g_soil_forest: { crumb: [0x33271c, 0x241b14, 0x453526], fibre: [0x6a4a30, 0x4e3724], bark: [0x5a4230, 0x3c2c20, 0x745840], leaf: [0x8a6a42, 0x6a4c2e], n: [5200, 620, 170, 26, 40], seed: 201 },
+  g_soil_red: { crumb: [0x422a1c, 0x2c1d14, 0x5a3a26], fibre: [0x7a4c2e, 0x54341f], bark: [0x64402a, 0x40291c, 0x7c573c], leaf: [0x966a3c, 0x70452a], n: [5200, 560, 130, 34, 24], seed: 211 },
+  g_soil_mud: { crumb: [0x2a221b, 0x1e1814, 0x3a2f25], fibre: [0x4a3828, 0x3a2b1f], bark: [0x46362a, 0x30251c], leaf: [0x5e4a32, 0x48361f], n: [6200, 240, 60, 26, 10], seed: 221 },
+  g_soil_dry: { crumb: [0x6e5840, 0x584530, 0x86704f], fibre: [0x8e7450, 0x6e563a], bark: [0x7a6248, 0x5c4834], leaf: [0xa08558, 0x806440], n: [6000, 260, 70, 22, 8], seed: 231 },
+};
+function soil({ crumb, fibre, bark, leaf, n, seed }) {
+  const buf = new Float32Array(N * N * 4), base = hex(crumb[1]); for (let i = 0; i < N * N; i++) for (let c = 0; c < 3; c++) buf[i * 4 + c] = base[c] * 0.3;
+  let k = 0; const r = () => hash(k++, seed, seed + 7), pick = (a) => hex(a[Math.min(a.length - 1, (r() * a.length) | 0)]);
+  const put = (x, y, h, c, l) => { const o = ((((y % N) + N) % N) * N + (((x % N) + N) % N)) * 4; if (h <= buf[o + 3]) return; for (let q = 0; q < 3; q++) buf[o + q] = c[q] * l; buf[o + 3] = Math.min(1, h); };
+  // a crumb: a lump with a rough outline and a grainy face, small ones by far the most
+  for (let i = 0; i < n[0]; i++) {
+    const x = r() * N, y = r() * N, R = 2 + 9 * r() ** 3.2, z = 0.08 + 0.42 * r() + R * 0.012, c = pick(crumb), t = 0.7 + 0.6 * r(), p = r() * 6.3, w = Math.ceil(R * 1.3), e = 0.75 + 0.25 * r();
+    for (let j = -w; j <= w; j++) for (let q = -w; q <= w; q++) {
+      const a = Math.atan2(j, q), d = Math.hypot(q, j / e) / (R * (1 + 0.16 * Math.sin(a * 3 + p) + 0.1 * Math.sin(a * 5 + p * 2))); if (d > 1) continue;
+      const g = hash((x + q) | 0, (y + j) | 0, seed + 3), nz = Math.sqrt(1 - d * d * 0.85);
+      put(Math.round(x + q), Math.round(y + j), z + 0.02 * R * nz, c, t * (0.5 + 0.55 * nz - 0.24 * (q + j) / R) * (0.75 + 0.5 * g));
+    }
+  }
+  // a flat piece: bark (split along its length, ends broken), charcoal (black, blocky) and shreds of leaf (thin, paler)
+  const chip = (cols, L0, L1, ratio, z0, streak, lum) => {
+    const x = r() * N, y = r() * N, L = L0 + (L1 - L0) * r() ** 1.6, W = L * ratio * (0.7 + 0.6 * r()), a = r() * 6.283, ca = Math.cos(a), sa = Math.sin(a), z = z0 + 0.25 * r(), c = pick(cols), t = lum * (0.75 + 0.5 * r()), tilt = (r() - 0.5) * 0.16, id = (r() * 1e6) | 0, w = Math.ceil(L + W);
+    for (let j = -w; j <= w; j++) for (let q = -w; q <= w; q++) {
+      const u = (q * ca + j * sa) / L, v = (-q * sa + j * ca) / W, end = 1 - 0.22 * hash(Math.floor(v * 5), id, 5), side = 1 - 0.2 * hash(Math.floor(u * 7), id, 6); if (Math.abs(u) > end || Math.abs(v) > side) continue;
+      const line = hash(Math.floor((v + 1) * W * 0.8 + 0.6 * Math.sin(u * 4 + id)), id, 8), edge = Math.max(Math.abs(u) / end, Math.abs(v) / side);
+      put(Math.round(x + q), Math.round(y + j), z + tilt * u, c, t * (1 - streak * 0.5 + streak * line) * (1 + 0.18 * (-v * ca + u * sa)) * (edge > 0.86 ? 0.72 : 1));
+    }
+  };
+  for (let i = 0; i < n[2]; i++) chip(bark, 7, 24, 0.42, 0.45, 0.6, 1);
+  for (let i = 0; i < n[4]; i++) chip([0x15130f, 0x201c18], 5, 13, 0.75, 0.42, 0.25, 1);
+  for (let i = 0; i < n[3]; i++) chip(leaf, 8, 20, 0.6, 0.5, 0.22, 0.95);
+  // strands, one or two pixels wide, each a slow curve lying over the rest
+  for (let i = 0; i < n[1]; i++) {
+    let x = r() * N, y = r() * N, a = r() * 6.283; const L = 14 + 90 * r() ** 2, bend = (r() - 0.5) * 0.06, z = 0.4 + 0.4 * r(), c = pick(fibre), t = 0.6 + 0.7 * r(), wide = r() < 0.25 ? 1 : 0;
+    for (let q = 0; q < L; q++) { x += Math.cos(a); y += Math.sin(a); a += bend + (hash(q, i, seed + 9) - 0.5) * 0.14; const h = z - 0.12 * Math.abs(q / L - 0.5); put(Math.round(x), Math.round(y), h, c, t); if (wide) put(Math.round(x - Math.sin(a)), Math.round(y + Math.cos(a)), h - 0.01, c, t * 0.65); }
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const o = (y * N + x) * 4, m = 0.8 + 0.4 * noise(x / 64, y / 64, 8, seed + 1); for (let c = 0; c < 3; c++) buf[o + c] *= m; }
+  return buf;
+}
+
 const want = process.argv.slice(2).filter((a) => !a.startsWith('--')), sheet = process.argv.find((a) => a.startsWith('--sheet='))?.slice(8), tiles = [];
-const jobs = [...Object.entries(SAND).map(([n, s]) => [n, () => sand(s)]), ...Object.entries(PHOTO).map(([n, p]) => [n, () => photo(p)]), ...Object.entries(MOSS).map(([n, m]) => [n, () => moss(m)])].filter(([n]) => !want.length || want.includes(n));
+const jobs = [...Object.entries(SOIL).map(([n, s]) => [n, () => soil(s)]), ...Object.entries(SAND).map(([n, s]) => [n, () => sand(s)]), ...Object.entries(PHOTO).map(([n, p]) => [n, () => photo(p)]), ...Object.entries(MOSS).map(([n, m]) => [n, () => moss(m)])].filter(([n]) => !want.length || want.includes(n));
 for (const [name, make] of jobs) {
   const buf = await make(), out = Buffer.alloc(N * N * 4), mean = [0, 0, 0];
   for (let i = 0; i < N * N; i++) { for (let c = 0; c < 3; c++) { mean[c] += buf[i * 4 + c]; out[i * 4 + c] = Math.round(srgb(buf[i * 4 + c])); } out[i * 4 + 3] = Math.round(255 * (0.25 + 0.75 * buf[i * 4 + 3])); }

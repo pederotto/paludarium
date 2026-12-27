@@ -149,10 +149,61 @@ const ANURAN = {
       { k: 'rod', pts: [[0, 0.62, { floor: 0.28 }, 0.03], [0, 0.82, { floor: 0.30 }, 0.03]] }] },
   ],
 };
+// Bony fish (26 Dec 2026): a fish's head is a chain of plates hung on the braincase, so its plan is written in the landmarks a cut head already has
+// (tools/fish/heads.mjs), not in shares of a flat amphibian skull. A point is [landmark, landmark, share between them, share of the half width of the skin there].
+//   L the mouth's corner · N the tooth line at the snout · H the quadrate-articular joint · E the eye's centre · Eb / Et / Ef / Er its lower, upper, front, rear rim
+//   Gt / Gm / Gb the gill cover's free edge: top, middle, bottom · Pt / Pm / Pb the preopercle's · T the nape · B the back of the braincase · I the isthmus
+const TELEOST = {
+  landmarks: true,
+  bones: [
+    { name: 'premaxilla', code: 'pm', group: 'lip', pair: true, tooth: 'upper', pts: [['N', 'L', 0.12, 0.15], ['N', 'L', 0.5, 0.55], ['N', 'L', 0.9, 0.7]] },
+    { name: 'maxilla', code: 'm', group: 'lip', pair: true, pts: [['N', 'Ef', 0.3, 0.3], ['L', 'Ef', 0.3, 0.6], ['L', 'H', 0.2, 0.68]] },
+    { name: 'nasal', code: 'n', group: 'skull', pair: true, pts: [['N', 'Et', 0.35, 0.2], ['N', 'Et', 0.7, 0.3]] },
+    { name: 'frontal', code: 'f', group: 'skull', pair: true, pts: [['N', 'Et', 0.8, 0.3], ['Et', 'T', 0.4, 0.4], ['Et', 'T', 0.85, 0.4]] },
+    { name: 'braincase', code: 'o.o.c', group: 'skull', mid: true, pts: [['Et', 'T', 0.6, 0], ['Er', 'B', 0.6, 0], ['B', 'B', 0, 0]] },
+    { name: 'parasphenoid', code: 'ps', group: 'skull', mid: true, pts: [['N', 'Eb', 0.6, 0], ['Eb', 'B', 0.15, 0], ['Eb', 'B', 0.9, 0]] },
+    { name: 'vomer', code: 'v', group: 'skull', mid: true, pts: [['N', 'Eb', 0.3, 0], ['N', 'Eb', 0.6, 0]] },
+    { name: 'infraorbital', code: 'io', group: 'cheek', pair: true, pts: [['L', 'Ef', 0.6, 0.72], ['Eb', 'H', 0.25, 0.8], ['Er', 'Pm', 0.4, 0.8]] },
+    { name: 'hyomandibula', code: 'hm', group: 'suspensorium', pair: true, pts: [['Er', 'Pt', 0.6, 0.7], ['Pt', 'Pm', 0.5, 0.75], ['Pm', 'H', 0.4, 0.7]] },
+    { name: 'preopercle', code: 'pop', group: 'suspensorium', pair: true, pts: [['Pt', 'Pt', 0, 0.8], ['Pm', 'Pm', 0, 0.85], ['Pb', 'H', 0.3, 0.75]] },
+    { name: 'quadrate', code: 'qu', group: 'suspensorium', pair: true, joint: 'hinge', pts: [['Pm', 'H', 0.6, 0.7], ['H', 'H', 0, 0.68]] },
+    { name: 'opercle', code: 'op', group: 'gillcover', pair: true, pts: [['Pt', 'Gt', 0.3, 0.82], ['Pm', 'Gm', 0.5, 0.88], ['Pm', 'Gm', 0.9, 0.86]] },
+    { name: 'subopercle', code: 'sop', group: 'gillcover', pair: true, pts: [['Pb', 'Gm', 0.6, 0.85], ['Pb', 'Gb', 0.6, 0.7]] },
+    { name: 'branchiostegals', code: 'br', group: 'gillcover', pair: true, pts: [['H', 'Gb', 0.3, 0.55], ['H', 'Gb', 0.8, 0.55]] },
+    { name: 'dentary', code: 'den', group: 'mandible', pair: true, tooth: 'lower', pts: [['N', 'L', 0.14, 0.12], ['N', 'L', 0.55, 0.5], ['N', 'L', 0.95, 0.66]] },
+    { name: 'anguloarticular', code: 'art', group: 'mandible', pair: true, joint: 'hinge', pts: [['L', 'H', 0.1, 0.64], ['L', 'H', 0.6, 0.66], ['H', 'H', 0, 0.68]] },
+    { name: 'hyoid bar', code: 'hy', group: 'hyoid', pair: true, pts: [['H', 'I', 0.15, 0.35], ['H', 'I', 0.6, 0.25], ['H', 'Pb', 0.7, 0.45]] },
+  ],
+};
 export const PLANS = {
   caudate: CAUDATE,
   anuran: ANURAN,
+  teleost: TELEOST,
 };
+
+// A fish's skull from its head's lines `H` (heads.mjs builtHead / scanHead, [z, y] in cm) inside its skin. `widthAt(z, y)`: the skin's half width there, 0 outside.
+// A bone's radius is a share of the head, thinner where the head is; `checks.outside` names the points that would come through.
+export function fitTeleost(H, widthAt, id) {
+  const E = H.eyes[0], e = E.at, r = E.r, edge = H.edge, pre = H.pre, last = (a) => a[a.length - 1], midOf = (a) => a.reduce((b, p) => (p[0] < b[0] ? p : b)), up = (z, y0) => { let y = y0; while (widthAt(z, y + 0.01 * H.unit) > 0) y += 0.01 * H.unit; return y; };
+  const gm = midOf(edge), nose = H.mouth.length ? H.mouth.filter((p) => widthAt(...p) > 0).reduce((b, p) => (p[0] > b[0] ? p : b), H.mouth[0]) : [e[0] + 2.2 * r, H.hinge[1]], L = H.mouth[0] ?? [H.hinge[0] + 0.02 * H.unit, H.hinge[1]];
+  const T = [edge[0][0], up(edge[0][0], edge[0][1]) - 0.02 * H.unit], A = { L, N: nose, H: H.hinge, E: e, Eb: [e[0], e[1] - r * 1.15], Et: [e[0], Math.min(e[1] + r * 1.1, up(e[0], e[1]) - 0.012 * H.unit)], Ef: [e[0] + r * 1.15, e[1]], Er: [e[0] - r * 1.2, e[1]],
+    Gt: edge[0], Gm: gm, Gb: last(edge), Pt: pre[0], Pm: midOf(pre), Pb: last(pre), T, B: [gm[0] + 0.02 * H.unit, (edge[0][1] + T[1]) / 2], I: [last(edge)[0], last(edge)[1]] };
+  const R = 0.009 * H.unit, bones = [], outside = []; let toEye = 9; const r3 = (v) => +v.toFixed(4), into = ([z, y]) => { let q = [z, y]; for (let k = 0; k < 40 && widthAt(...q) < 2 * R; k++) q = [q[0] + (core[0] - q[0]) * 0.04, q[1] + (core[1] - q[1]) * 0.04]; return q; }, core = [(e[0] + gm[0]) / 2, e[1]],
+    clear = ([z, y]) => { const d = Math.hypot(z - e[0], y - e[1]), k = 1.12 * r; return d >= k || d < 1e-6 ? [z, y] : [e[0] + ((z - e[0]) / d) * k, e[1] + ((y - e[1]) / d) * k]; };      // (a landmark drawn on the outline itself steps in by its bone's thickness)
+  for (const b of PLANS.teleost.bones) {
+    if (H.noMouth && b.tooth) continue;                                                        // (a sucker's jaws lie flat under the head: only the gill cover's half is fitted)
+    for (const [sx, tag] of b.pair ? [[1, '.R'], [-1, '.L']] : [[1, '']]) {
+      const side = b.pts.some((p) => p[3] > 0.5), pts = b.pts.map(([a, c, t, u]) => { let q = [0, 1].map((k) => A[a][k] + (A[c][k] - A[a][k]) * t); if (side) q = clear(q); const [z, y] = into(q), w = widthAt(z, y); return [r3(sx * Math.min(u * w, w - 1.1 * R)), r3(y), r3(z), r3(R)]; });
+      // (a straight rod between two points under the skin can still cut a hollow: it moves inward until it does not)
+      for (let n = 0; n < 12 && pts.some((p, i) => i && [0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875].some((t) => { const [x, y, z] = [0, 1, 2].map((j) => pts[i - 1][j] + (p[j] - pts[i - 1][j]) * t); return Math.abs(x) + 0.6 * R > widthAt(z, y); })); n++) for (const p of pts) if (!(b.joint && p === pts.at(-1))) p[0] = r3(p[0] * 0.93);
+      for (let i = 0; i + 1 < pts.length; i++) for (let k = 0; k <= 8; k++) { const [x, y, z] = [0, 1, 2].map((j) => pts[i][j] + ((pts[i + 1][j] - pts[i][j]) * k) / 8); const over = Math.abs(x) + 0.5 * R - widthAt(z, y); if (over > 0) outside.push(b.name); if (side) toEye = Math.min(toEye, Math.hypot(z - e[0], y - e[1]) / r); }
+      bones.push({ name: b.name + tag, code: b.code, group: b.group, parts: [{ k: 'rod', pts, ...(b.tooth ? { tooth: b.tooth } : {}), ...(b.joint ? { joint: b.joint } : {}) }] });
+    }
+  }
+  const joint = (n) => bones.find((b) => b.name === n + '.R').parts[0].pts.at(-1), q = joint('quadrate'), a = joint('anguloarticular');
+  return { id, units: 'cm', frame: 'baked: x lateral, y up, z forward', plan: 'teleost', status: 'schematic, fitted to the lines the head was cut on; not measured on a specimen', hinge: [q[1], q[2]].map(r3), eye: { c: e.map(r3), r: r3(r) },
+    checks: { outside: [...new Set(outside)], jointGapCm: r3(Math.hypot(q[0] - a[0], q[1] - a[1], q[2] - a[2])), hingeOffCm: r3(Math.hypot(q[1] - H.hinge[1], q[2] - H.hinge[0])), jawLengthCm: r3(Math.hypot(nose[0] - H.hinge[0], nose[1] - H.hinge[1])), nearestToEye: r3(toEye) }, bones };
+}
 
 export async function readPositions(file) {
   const doc = await new NodeIO().read(file), node = doc.getRoot().listNodes().find((n) => n.getMesh()), pos = node.getMesh().listPrimitives()[0].getAttribute('POSITION'), M = node.getWorldMatrix();

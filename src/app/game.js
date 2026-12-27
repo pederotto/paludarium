@@ -27,6 +27,14 @@ import { WallEdge } from '../render/walledge.js';
 import { SoilSide } from '../render/soilside.js';
 import { ViewLayers } from '../render/layers.js';
 import { S } from '../ui/store.js';
+import { loadGenerator } from './lazy-gen.js';
+
+// What the 'starter' layout of the standard tank is: the tank behind the title menu and the sandbox's first one (presets.js rainfalls).
+export const HERO = { preset: 'rainfalls', seed: 4, tier: 'standard' };
+
+// Daylight outside the room's window by the tank's clock: it comes from about six to eight and goes from five to seven in the evening.
+const ramp = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const outside = (minute) => { const h = (minute % 1440) / 60; return ramp(6, 8.5, h) * (1 - ramp(16.5, 19, h)); };
 
 export class Game {
   constructor(host, params = new URLSearchParams(location.search)) {
@@ -106,7 +114,7 @@ export class Game {
     if (this._want !== id || this.tankId === id) return;
     await this.loadTank(id, { layout: id === 'standard' ? 'starter' : 'empty', showcase: true, preview: true });
     if (this._want !== id || S.screen.value !== 'title') return;
-    this.rig.startOrbit(0.04);
+    this.rig.startOrbit(0.04, 0.12);
     this.rig.view('hero', false);
     this.background();
   }
@@ -126,9 +134,10 @@ export class Game {
   // screen's tank (see restartTank).
   async buildTank(id, { layout = 'empty', save = null, showcase = false, needs = save ? { pieces: (save.pieces ?? []).map((p) => p.t), plants: (save.plants ?? []).map((p) => p.id) } : undefined } = {}) {
     const same = TANKS[id] ?? TANKS.standard;
+    const hero = !save && layout === 'starter' && same.id === 'standard' ? await loadGenerator() : null;
     // A tank is built once the models it holds are in (a saved one's own, a preset's). (The title tank itself never waits for the lazy ones.)
     if (!showcase && this.world) { await this.need(needs); }
-    if (this.world && this.showcase && this.tankId === same.id && same.id !== 'custom') return this.restartTank(same, layout, save);
+    if (this.world && this.showcase && this.tankId === same.id && same.id !== 'custom') return this.restartTank(same, hero, save);
     this.unloadTank();
     // A saved custom tank brings its own size along (app/saves.js), whatever size was built last.
     const sz = save?.tank;
@@ -149,6 +158,7 @@ export class Game {
     if (!showcase) await this.need(needs);
     this.fx = new WaterFX(this.renderer, world);
     world.fx = this.fx;
+    world.sound = (name, pos, v) => this.events.emit('sound', name, pos, v);
     world.water.fx = this.fx;
     this.mist = new Mist(this.worldRoot, world);
     world.mist = this.mist;
@@ -171,8 +181,7 @@ export class Game {
     world.lens = this.lens;
     FX.lightDir.value.copy(this.stage.lightDir);
     if (save) world.load(save);
-    else if (layout === 'starter' && spec.id === 'standard') world.starter();
-    else world.empty();
+    else { world.empty(); hero?.generateTerrarium(world, HERO); }
     this.rig.fit();
     this.gfx.build(this.scene, this.camera);
     this.stage.setLid(world.env.lid);
@@ -188,10 +197,11 @@ export class Game {
   // reset and reused instead of thrown away and rebuilt. Building a world is mostly building shaders (a second and a half
   // on a fast machine, several times that on a slow one), and all of them are still compiled; a reset takes a tenth of a
   // second. Nobody has touched the showcase tank, so it holds nothing a new world would not.
-  restartTank(spec, layout, save) {
+  restartTank(spec, hero, save) {
     const world = this.world;
     this.events.emit('unload', world);
-    world.restart(layout === 'starter' && spec.id === 'standard' ? 'starter' : 'empty', save);
+    world.restart('empty', save);
+    if (!save) hero?.generateTerrarium(world, HERO);
     this.gfx.governor?.warm(120);
     this.showcase = false;
     this.stage.setLid(world.env.lid);
@@ -284,10 +294,12 @@ export class Game {
       const E = W.env, light = Math.max(E.bright(), this.lapse ? 0.34 : 0);   // a time-lapse keeps nights readable
       U.daylight.value = Math.min(1, light);
       this.stage.setDaylight(light, E.lampWarmth, E.moonlight);
+      this.stage.backdrop.set(light, this.room ? 0 : outside(E.minute));
     }
     this.rig.update(dt);
     this.world?.mossView?.update(this.camera);
     // In play, a camera above the tank looks in from the top: the lid and the LED bar would fill the view (the light stays).
+    this.stage?.seenFrom(this.camera.position.y);
     this.stage?.setOverhead(this.room === false && this.camera.position.y > TANK.h + 1);
     // The governor looks at the frames before this one is drawn, so a change of resolution is drawn in the same frame and the
     // canvas is never presented blank. A time-lapse makes frames slow for reasons that are not the GPU: not measured.

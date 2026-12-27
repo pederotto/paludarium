@@ -4,7 +4,8 @@
 //   colour   sRGB + alpha (alpha: how dense a fin is; 1 on the skin)
 //   normal   tangent space, OpenGL: each scale leans a little and in its own way, so a flank glitters scale by scale as the fish turns
 //   surface  R structural colour (shifts with the angle), G roughness, B silver (render/creatures/material.js `fishSkin`)
-import { clamp01, sm } from './shape.mjs';
+import { clamp01, sm, sOf } from './shape.mjs';
+import { gillEdge, preEdge } from './heads.mjs';
 
 export const hex = (h) => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 export const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -75,9 +76,9 @@ export function paintAtlas(sp, mesh, rects, size) {
   };
 
   // ---- the body
-  const G = girth(body), S = sp.scales, relief = S.relief ?? 1, gill = sp.gill ?? 0.26, gillAt = (v) => gill - 0.035 * (v + 0.1) ** 2 - 0.02 * Math.max(0, v - 0.3);
+  const G = girth(body), S = sp.scales, relief = S.relief ?? 1, gill = sp.gill ?? 0.26, gillAt = (v) => gillEdge(gill, v), HD = sp.head ?? {};
   each(rects.body, (px, py, u, vv) => {
-    const s = u * 1.035, th = vv * Math.PI, v = Math.cos(th), [q, len] = G(s, th), g = gillAt(v), trunk = sm(g - 0.004, g + 0.012, s);
+    const s = sOf(u), th = vv * Math.PI, v = Math.cos(th), [q, len] = G(s, th), g = gillAt(v), trunk = sm(g - 0.004, g + 0.012, s);
     const cm = [s * body.SL, q * len];                                            // where on the skin, in cm
     let gs = 0, gt = 0, rim = 0, own = 0.5, k = null;
     if (S.kind === 'plates') {
@@ -99,13 +100,20 @@ export function paintAtlas(sp, mesh, rects, size) {
     const tw = 1 + (own - 0.5) * 0.09 * trunk; c = c.map((t) => t * tw);
     silver *= 1 - rim * 0.35;
     if (P.dots) { const [d, id] = dots(cm[0] * (P.dotN ?? 60), cm[1] * (P.dotN ?? 60), 3); const m = (1 - sm(0.12, 0.27, d)) * (id < P.dots ? 1 : 0); c = mix(c, [0.07, 0.06, 0.05], m * 0.75); silver *= 1 - m; iri *= 1 - m * 0.7; }
-    // gill cover: its free edge throws a fine shadow and stands a little proud; the bones under it show as soft plates
-    const de = (s - g) * body.SL, below = v < 0.55 ? 1 : 1 - sm(0.55, 0.75, v), cr = Math.exp(-((de - 0.012) ** 2) / (2 * 0.011 ** 2)) * below;
-    c = mix(c, [c[0] * 0.25, c[1] * 0.2, c[2] * 0.2], cr * (sp.gillLine ?? 0.42)); gs -= (Math.exp(-((de + 0.012) ** 2) / (2 * 0.016 ** 2)) * 0.28 - Math.exp(-((de - 0.03) ** 2) / (2 * 0.02 ** 2)) * 0.12) * below; silver *= 1 - cr;
-    const pre = g * 0.72 + 0.03 * v, dp = (s - pre) * body.SL, cp = Math.exp(-(dp * dp) / (2 * 0.012 ** 2)) * sm(-0.95, -0.6, v) * (1 - sm(0.0, 0.3, v)); c = mix(c, c.map((t) => t * 0.55), cp * 0.2); gs -= cp * 0.07;
-    // mouth: the closed lips' line from the snout back and down; nostrils
-    const M = sp.mouth ?? { v: -0.1, len: 0.055, drop: 0.35 };
-    if (s < M.len * 1.25) { const mv = M.v - M.drop * (s / M.len), dm = (v - mv) * body.at(Math.max(s, 0.01)).h, ml = Math.exp(-(dm * dm) / (2 * (0.0045 * body.SL) ** 2)) * (1 - sm(M.len * 0.85, M.len * 1.15, s)); c = mix(c, c.map((t) => t * 0.22), ml * 0.85); silver *= 1 - ml; gt += ml * 0.3 * Math.sign(dm); }
+    // gill cover (its edge is real, tools/fish/headcut.mjs): a soft shade on the shoulder behind it, a thin pale rim; the bones under the skin of the
+    // head show as soft plates: the preopercle's groove, the lines that fan over the opercle, the ring round the eye
+    const de = (s - g) * body.SL / body.SL, below = 1 - sm(0.42, 0.6, v), sh = de > 0 ? Math.exp(-de / 0.012) * below : 0, rm = de <= 0 ? Math.exp(-((de + 0.004) ** 2) / (2 * 0.003 ** 2)) * below : 0;
+    c = mix(c, c.map((t) => t * 0.45), sh * (sp.gillLine ?? 0.55)); c = mix(c, c.map((t) => Math.min(1, t * 1.25 + 0.02)), rm * 0.5); silver *= 1 - sh * 0.7;
+    if (s < g + 0.002) {
+      const pre = preEdge(gill, v), dp = s - pre, on = sm(-0.95, -0.7, v) * (1 - sm(0.3, 0.55, v)), cp = Math.exp(-(dp * dp) / (2 * 0.0045 ** 2)) * on, op = sm(0, 0.02, dp) * on;
+      c = mix(c, c.map((t) => t * 0.6), cp * 0.45); gs += -cp * Math.sign(dp) * 0.1;
+      // (growth lines of the opercle, struck round its upper corner; fine pits of the lateral line's canals on the cheek)
+      const zz = s - pre, yy = (v - 0.45) * body.at(s).h / body.SL, rr = Math.hypot(zz, yy), wave = Math.sin(rr * 420 + noise(s * 90, v * 12) * 2.2); gs += op * wave * 0.03; gt += op * wave * 0.03; c = c.map((t) => t * (1 + 0.035 * wave * op));
+      const [dq, iq] = dots(cm[0] * 26 / body.SL * 2.7, cm[1] * 26 / body.SL * 2.7, 17, 0.6), pit = (1 - sm(0.05, 0.13, dq)) * (iq < 0.3 ? 1 : 0) * (1 - op) * sm(0.03, 0.06, s); c = mix(c, c.map((t) => t * 0.75), pit * 0.35);
+      const mott = noise(cm[0] * 55 / body.SL, cm[1] * 55 / body.SL, 3) - 0.5; c = c.map((t) => t * (1 + 0.12 * mott)); silver *= 1 - 0.25 * Math.max(0, mott) * 2;
+    }
+    // the lips: soft skin without silver along the line of the teeth
+    const M = sp.mouth; if (!HD.noMouth && s < M.len * 1.15) { const b0 = body.at(Math.max(s, 0.003)), bm = body.at(Math.max(M.len, 0.03)), yl = bm.cy + bm.h * (M.v - M.drop * (s / M.len)), dm = Math.abs(b0.cy + b0.h * v - yl) / body.SL, lp = (1 - sm(0.006, 0.0125, dm)) * (1 - sm(M.len * 0.9, M.len * 1.12, s)); c = mix(c, HD.lipColor != null ? mix(c, hex(HD.lipColor), 0.75) : c.map((t) => t * 0.7), lp * 0.8); silver *= 1 - lp; iri *= 1 - lp; rough = rough + (0.34 - rough) * lp; const cr = Math.exp(-((dm / 0.0022) ** 2)) * (1 - sm(M.len, M.len * 1.1, s)); c = mix(c, c.map((t) => t * 0.3), cr * 0.7); }
     const Nn = sp.nostril; if (Nn) { const dn = Math.hypot((s - Nn[0]) * body.SL, (v - Nn[1]) * body.at(s).h) / body.SL; c = mix(c, c.map((t) => t * 0.2), (1 - sm(0.004, 0.009, dn)) * 0.8); }
     // the ring of the orbit
     for (const e of sp.eyes) { const b = body.at(e.s), dz = (s - e.s) * body.SL, a0 = G(e.s, e.th * Math.PI), a1 = G(e.s, th), d = Math.hypot(dz, (a1[0] - a0[0]) * a0[1]) / (e.r * body.SL * Math.sqrt(1 - (e.sink ?? 0.6) ** 2)), o = Math.exp(-((d - 1.03) ** 2) / 0.012); c = mix(c, c.map((t) => t * 0.4), o * 0.5); if (d < 1) { c = mix(c, hex(e.ring), 0.8); silver = Math.max(silver, 0.35); gs *= 0.2; gt *= 0.2; } }

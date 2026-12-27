@@ -13,6 +13,7 @@ import { TEX } from './assets.js';
 import { positionView, cross } from 'three/tsl';   // (the floor's moss relief, substrateMaterial)
 import { positionGeometry, specularColor, specularColorBlended, specularF90 } from 'three/tsl';   // (orchid leaves: wax, mottling)
 import { U, SOIL } from './uniforms.js';
+import { lampNear } from './lamp.js';
 import { AIR } from './airflow.js';
 import { BEND_MAX, V50, ATANH_HALF } from '../util/plantbend.js';
 import { surfaceHeight, FX, tankUV } from './waterfx.js';
@@ -68,7 +69,7 @@ export function waterAt(pw = positionWorld) {
 // Per-material texture tint and tiling (1 / centimetres per tile), and the height (cm) from its deepest gap to its highest stone (the pictures'
 // alpha, tools/ground/build.mjs). Same order as MATERIALS in config.js.
 const GROUND = [
-  { tint: [0.8, 0.78, 0.74], scale: 1 / 20, relief: 0.16 },  // soil
+  { tint: [1.45, 1.55, 1.8], scale: 1 / 12, relief: 0.2 },   // soil, crumbs and fibres at true size
   { tint: [0.8, 0.8, 0.8], scale: 1 / 6, relief: 0.045 },    // sand, grains at true size
   { tint: [0.95, 0.95, 0.95], scale: 1 / 11, relief: 0.2 },  // gravel
   { tint: [0.95, 0.95, 0.92], scale: 1 / 22, relief: 0.1 },  // rock
@@ -76,12 +77,12 @@ const GROUND = [
   { tint: [0.85, 0.85, 0.85], scale: 1 / 26, relief: 0.1 },  // dark stone
 ];
 // A moss carpet is never one green: deep in the shade, yellower where it grows fast, bronze where it has been dry.
-const mossTone = (c, slow) => c.mul(mix(mix(vec3(0.82, 0.84, 0.66), vec3(1.1, 1.04, 0.82), smoothstep(-0.45, 0.45, slow)), vec3(1.25, 0.82, 0.75), smoothstep(0.35, 0.75, slow).mul(0.6)));
+const mossTone = (c, slow) => c.mul(mix(mix(vec3(0.62, 0.72, 0.58), vec3(1.0, 1.0, 0.74), smoothstep(-0.45, 0.45, slow)), vec3(1.25, 0.82, 0.75), smoothstep(0.35, 0.75, slow).mul(0.6)));
 // The domes it grows in, 0 the crease between two … 1 the top: the lumps of a noise, its lattice warped by the slow one. sim/moss.js domeAt is the same sum on the CPU.
 const mossDome = (cn) => cn.mul(0.5).add(0.5).mul(smoothstep(0.0, 0.14, abs(cn)).mul(0.3).add(0.7));
 const domeNoise = (pw, slow) => noise3(pw.mul(0.42).add(vec3(slow, slow.mul(-0.7), slow.mul(0.9)).mul(2.2)));
 // The same moss on wood and stone.
-export const mossOn = (pw, bf) => { const slow = noise3(pw.mul(0.06)); return mossTone(triplanar(TEX.ground[4], 1 / 5, pw, bf), slow).mul(mossDome(domeNoise(pw, slow)).mul(0.9).add(0.42)); };
+export const mossOn = (pw, bf) => { const slow = noise3(pw.mul(0.06)); return mossTone(triplanar(TEX.ground[4], 1 / 5, pw, bf), slow).mul(mossDome(domeNoise(pw, slow)).mul(1.15).add(0.22)); };
 const PARITY = [1, -1, 0.6, -0.8, 1, -0.6];     // which way the slow lumps push each ground at a border
 
 // Triplanar sample: project along x, y and z and blend by the normal, so
@@ -148,7 +149,7 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
       });
       else If(here, () => {
         const r = read(TEX.ground[4], g.scale), up = clamp(r.a.sub(0.25).div(0.75), 0, 1);
-        const m = mossTone(r.rgb, slow).mul(cushion.mul(0.9).add(0.42));
+        const m = mossTone(r.rgb, slow).mul(cushion.mul(1.15).add(0.22));
         h.assign(cushion.mul(0.75).add(up.mul(0.25)));
         // (thin moss lets the soil through between its cushions)
         c.assign(perVertexWater ? mix(colors[0].mul(0.75), m, smoothstep(-0.05, 0.2, cushion.mul(0.5).add(slow).add(0.35))) : m);
@@ -169,24 +170,30 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
   let base = ground.rgb;
   const reliefH = ground.a;
   // Rock (mossy rock, dark stone): large-scale variation in tone and warmth, so a big wall of one texture is not one even
-  // tile; close up a stretched scan blurs, so the stone gets detail of its own: fine grain and branching cracks (the zero lines
-  // of a warped noise), dark in the crack with a pale lip beside it; and the relief of a rock normal map (below). Skipped on the
+  // tile; close up a stretched scan blurs, so the stone gets detail of its own: fine grain, beds and wet streaks; and the relief of a rock normal map (below). Skipped on the
   // Low preset (U.surfaceDetail: a branch on a uniform, so the texture reads are not made and no shader is rebuilt).
   const rockW = clamp(ws[3].add(ws[5]), 0, 1).toVar();
   const plain = base;
-  base = Fn(() => {
-    const out = plain.toVar();
+  const rock = Fn(() => {
+    const out = vec4(1, 0.5, 0, 0).toVar();      // tone, warmth, how wet, how far the bedding stands out (cm)
     If(U.surfaceDetail.greaterThan(0.5).and(rockW.greaterThan(0.01)), () => {
       const macroN = noise3(pw.mul(0.045)), macro = macroN.mul(0.5).add(0.5), warm = smoothstep(-0.6, 0.6, macroN.mul(-1.3).add(0.15));
-      const rockTone = plain.mul(macro.mul(0.55).add(0.72)).mul(mix(vec3(0.92, 0.97, 1.04), vec3(1.08, 0.98, 0.88), warm));
       const grain = noise3(pw.mul(2.4)).mul(0.5).add(0.5);
-      const cw = pw.mul(0.22).add(vec3(grain, grain.mul(-1), 0).mul(0.35));     // (the grain wobbles the crack lines: no extra lookup)
-      const cn = abs(noise3(cw)), crack = smoothstep(0.045, 0.0, cn).mul(smoothstep(0.3, 0.7, macro)), lip = smoothstep(0.1, 0.05, cn).sub(crack).mul(0.5);
-      const detailed = rockTone.mul(grain.mul(0.3).add(0.85)).mul(float(1).sub(crack.mul(0.65))).add(lip.mul(0.02));
-      out.assign(mix(plain, detailed, rockW));
+      // Bedding (26 Dec 2026: a net of cracks read as broken concrete): beds a few centimetres thick, tilted and wandering, each of its own
+      // tone, some standing out over the next with a shadow under the lip. Where a slow noise says so the joint closes and the stone is whole.
+      const lumps = noise3(pw.mul(vec3(0.11, 0.2, 0.11)).add(7.7));
+      const bedY = pw.y.add(pw.x.mul(0.09)).add(macroN.mul(2.6)).add(lumps.mul(1.7)).add(grain.mul(0.25)).div(3.4).toVar(), f = fract(bedY), bed = bedY.sub(f);
+      const own = fract(sin(bed.mul(12.9898)).mul(43758.5453)), steep = smoothstep(0.85, 0.5, abs(normalWorld.y));
+      const open = smoothstep(-0.25, 0.3, lumps.add(own.sub(0.5).mul(0.7))).mul(steep);
+      const joint = smoothstep(0.8, 0.97, f).mul(smoothstep(1.0, 0.985, f).mul(0.4).add(0.6)).mul(open), swell = smoothstep(0, 0.6, f).mul(smoothstep(1.0, 0.72, f)).mul(open);
+      // Water comes down it in streaks: dark, shiny, and green where it is always wet.
+      const seep = smoothstep(0.05, 0.4, noise3(vec3(pw.x.mul(0.42), pw.y.mul(0.035), pw.z.mul(0.42))).add(lumps.mul(0.25))).mul(steep).mul(U.damp);
+      out.assign(vec4(macro.mul(0.55).add(0.72).mul(grain.mul(0.3).add(0.85)).mul(own.mul(0.35).add(0.82)).mul(joint.mul(-0.8).add(1)), warm, seep, swell.mul(0.24)));
     });
     return out;
-  })();
+  })().toVar();
+  const seepW = rock.z.mul(rockW), rockH = rock.w.mul(rockW);
+  base = plain.mul(mix(vec3(1), mix(vec3(0.92, 0.97, 1.04), vec3(1.08, 0.98, 0.88), rock.y).mul(rock.x).mul(U.damp.mul(-0.22).add(1)), rockW)).mul(mix(vec3(1), mix(vec3(0.5), vec3(0.36, 0.52, 0.28), rock.y), seepW));
   // The water over this point: the main pool, or (substrate) any pool or
   // stream, written per vertex by the water simulation.
   const surf = perVertexWater ? attribute('wsurf', 'float') : U.waterLevel;
@@ -207,8 +214,14 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
   if (!perVertexWater) {
     // The background as black expanding foam sealed with silicone and dusted with coir: lumpy, near-black, flecked brown.
     // Moss painted on it stays (keepers glue moss onto foam); a uniform, so switching costs no shader build.
-    const lump = noise3(pw.mul(0.32)).mul(0.5).add(0.5), fleck = noise3(pw.mul(3.1)).mul(0.5).add(0.5);
-    const foam = mix(vec3(0.018, 0.017, 0.016), vec3(0.075, 0.05, 0.032), smoothstep(0.55, 0.85, fleck)).mul(lump.mul(0.7).add(0.6));
+    const foam = Fn(() => {
+      const out = vec3(0).toVar();
+      If(U.backdrop.greaterThan(0), () => {
+        const lump = noise3(pw.mul(0.32)).mul(0.5).add(0.5), fleck = noise3(pw.mul(3.1)).mul(0.5).add(0.5);
+        out.assign(mix(vec3(0.018, 0.017, 0.016), vec3(0.075, 0.05, 0.032), smoothstep(0.55, 0.85, fleck)).mul(lump.mul(0.7).add(0.6)));
+      });
+      return out;
+    })();
     base = mix(base, foam, U.backdrop.mul(float(1).sub(ws[4].mul(0.8))));
   }
   // A wet band just above the water line reads darker and glossier.
@@ -220,7 +233,7 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
   const [color, emissive] = wet(base.mul(float(1).sub(wetBand)), pw, surf);
   m.colorNode = color;
   m.emissiveNode = emissive;
-  m.roughnessNode = mix(float(0.95), float(0.45), wetBand.mul(2));
+  m.roughnessNode = min(mix(float(0.95), float(0.45), wetBand.mul(2)), mix(mix(float(0.95), float(0.62), U.damp.mul(rockW)), float(0.24), seepW));
   // Relief on rock: a triplanar rock normal map (three texture reads), as the spires have; soil, sand and moss stay as they were.
   // Its blend weights are its own nodes, not `bf`: shared, three declared their sum inside this branch and the colour above
   // divided by it, so with the branch off (the Low preset) the sum was never set and the whole wall and floor drew near black.
@@ -230,7 +243,7 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
       // Grains, stones, crumbs of soil and cushions of moss in relief: a bump from the screen-space slope of their height (Mikkelsen
       // 2010), no extra reads. Worked out before the branch below (slopes need every pixel of the quad).
       const pv = positionView, sx = pv.dFdx(), sy = pv.dFdy(), r1 = cross(sy, normalView), r2 = cross(normalView, sx);
-      const det = dot(sx, r1), grad = r1.mul(reliefH.dFdx()).add(r2.mul(reliefH.dFdy())).mul(sign(det));
+      const hh = reliefH.add(rockH).toVar(), det = dot(sx, r1), grad = r1.mul(hh.dFdx()).add(r2.mul(hh.dFdy())).mul(sign(det));
       nOut.assign(normalize(normalView.mul(abs(det)).sub(grad)));
     }
     const nBase = nOut.toVar();
@@ -263,11 +276,17 @@ export function mouldMix(base, pw) {
 // Photoscanned hardscape (Poly Haven): keeps the scan's own textures and grows
 // moss on the faces that point up (more with the `moss` amount), the way moss
 // covers the tops of stones in a humid tank.
-export function hardscapeMaterial(src, { moss = 0.6, tint = null } = {}) {
+// `grain` (loose stones, 27 Dec 2026): the scans of the boulders are a metre of rock on 1k pixels and stained yellow: at 10 cm they read as wet clay. Their colour is
+// pulled toward its own grey and a real rock face's light and dark (lichen_rock, 9 cm a tile) lies over it.
+export function hardscapeMaterial(src, { moss = 0.6, tint = null, grain = 0 } = {}) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   m.shadowSide = THREE.BackSide;
   const pw = positionWorld;
   let base = src.map ? texture(src.map, uv()).rgb : vec3(src.color?.r ?? 0.5, src.color?.g ?? 0.5, src.color?.b ?? 0.5);
+  if (grain) {
+    const g = triplanar(TEX.lichen, 1 / 9, pw, blendWeights()).dot(vec3(0.3, 0.59, 0.11)), l = base.dot(vec3(0.3, 0.59, 0.11));
+    base = mix(vec3(l).mul(vec3(1.04, 1, 0.93)), base, 0.3).mul(mix(float(1), clamp(g.mul(20), 0.4, 1.8), grain));
+  }
   if (tint) base = base.mul(vec3(tint[0], tint[1], tint[2]));   // per-piece colour variation
   if (src.normalMap) {
     m.normalMap = src.normalMap;
@@ -404,7 +423,7 @@ export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map
     // (a leaf's own light: lighter along the veins, a little darker in the blade between them and at the margin, so it reads as
     // a leaf and not a flat green sheet, and a soft lengthwise variation from leaf to leaf)
     const vary = noise3(vec3(L.x.mul(0.3), lv.mul(2.0), float(instanceIndex).mul(0.37).add(positionLocal.y.mul(0.05)))).sub(0.5).mul(0.22);
-    const shade = vec3(1).add(vec3(0.4, 0.5, 0.1).mul(ribK.add(line.mul(0.75))).mul(k))
+    const shade = vec3(1).add(vec3(0.3, 0.34, 0.08).mul(ribK.mul(0.8).add(line.mul(0.35))).mul(k))
       .mul(float(1).sub(margin.mul(0.2 * k)).sub(float(1).sub(line).mul(0.06 * k)).add(vary));
     base = base.mul(mix(vec3(1), shade, isLeaf));
   }
@@ -492,7 +511,8 @@ export function plantMaterial({ amp = 0.6, speed = 1.0, underwaterAmp = 2.2, map
   // Back-light: the face we see is turned away from the lamp (n.up < 0) or edge-on to it.
   const facing = dot(normalWorld, vec3(0, 1, 0));
   const back = saturate(facing.mul(-0.7).add(0.35));
-  const glow = sat.mul(vec3(1.0, 1.1, 0.7)).mul(U.daylight.mul(0.16).add(0.02)).mul(back.mul(0.8).add(0.3));
+  // (as strong as the lamp is there: the canopy under the lid shines, a leaf in the undergrowth hardly does)
+  const glow = sat.mul(vec3(0.88, 1.15, 0.55)).mul(U.daylight.mul(0.2).mul(lampNear()).add(0.015)).mul(back.mul(0.9).add(0.3));
   // (a yellow or brown leaf on a dark green vertex colour is many times that colour: the glow must not be)
   const lit = life ? min(color, vec3(1.5)) : color;
   m.emissiveNode = spec ? tinted.add(glow.mul(lit)).add(vec3(1, 0.98, 0.92).mul(spec)) : tinted.add(glow.mul(lit));

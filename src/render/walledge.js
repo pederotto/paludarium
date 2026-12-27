@@ -3,7 +3,7 @@
 import * as THREE from 'three/webgpu';
 import { TANK } from '../sim/tank.js';
 
-const BEAD = 0.5;                                // cm the bead runs out onto the pane and onto the background (est: about the glass's thickness)
+const BEAD = 0.13;                               // cm the joint shows (26 Dec 2026: a 5 mm bead of black drew a ragged crack down both corners; the foam is cut tight and coated over the joint)
 
 // Three points a row of the relief, at each end: on the back glass, on the pane in front of the relief, on the relief beside the pane.
 // zAt(x, y): the background's face. Returns { pos, idx }.
@@ -27,7 +27,7 @@ export function edgeStrips(w, d, rows, yAt, zAt, bead = BEAD) {
 export class WallEdge {
   constructor(parent, world) {
     this.world = world;
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardNodeMaterial({ color: 0x0d0d0c, roughness: 0.5, metalness: 0, side: THREE.DoubleSide }));
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardNodeMaterial({ color: 0x1d1610, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
     this.mesh.name = 'wall-edge'; this.mesh.receiveShadow = true;
     parent.add(this.mesh);
   }

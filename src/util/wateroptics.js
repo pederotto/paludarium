@@ -12,7 +12,7 @@ const NM = [610, 545, 460];
 const PURE = [0.002644, 0.000511, 0.0000979];        // 1/cm
 const S_CDOM = 0.0155, STAIN = NM.map((l) => Math.exp(-S_CDOM * (l - 440)));
 const ALGAE = [0.013, 0.005, 0.03], SILT = [0.008, 0.018, 0.04], DIRT = [0.003, 0.006, 0.012];   // 1/cm at full strength (est)
-const HAZE = 0.0011;                                  // scatter of clean, filtered water, 1/cm (est: 0.1 ... 0.5 per m)
+export const HAZE = 0.0015;                                  // scatter of clean, filtered water, 1/cm (est: 0.1 ... 0.5 per m)
 
 // tannin: a440 in 1/m; algae, dirt, silt: 0 ... 1. Returns, for red, green and blue:
 //  down: lost per cm on the way down from the lamp; see: lost per cm on the way to the eye (1/cm);

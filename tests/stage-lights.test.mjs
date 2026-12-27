@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { disposeLightsLater } from '../src/engine/stage.js';
+import { disposeLightsLater } from '../src/engine/lightslater.js';
 
 test('stage lights are disposed later, not during Stage.dispose (N20c)', () => {
   let n = 0; const queued = [];

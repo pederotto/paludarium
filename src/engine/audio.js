@@ -1,8 +1,7 @@
-// Procedural ambience, all synthesised with WebAudio (no sound files):
-// falling water and pool burble scale with the tank's waterfalls, rain with
-// the rain programme, a room-tone hum with the lights, and at night a chorus of
-// crickets and the odd frog call when amphibians are kept. A convolution
-// reverb gives the drips a glass-box space.
+// The sound of the tank and the game, all computed (engine/sfx.js; no sound files): falling water, the pool and rain as loops whose level
+// follows the tank, the frogs' own voices at their own hours, drips, and one short sound for each thing the player or an animal does.
+// A sound at a place in the tank is panned and quieter with distance (`where`, handed in by the app).
+import { SFX, VOICES, bubbleLoop, rainLoop } from './sfx.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const KEY = 'paludarium.audio';
@@ -16,7 +15,9 @@ export class Ambience {
     Object.assign(this, loadPrefs());
     this.ac = null;
     this.t = 0;            // seconds since start, for scheduling events
-    this.nextChirp = 0; this.nextCall = 0; this.nextDrip = 0;
+    this.nextCall = 4; this.nextDrip = 0; this.last = {};
+    this.where = null;     // (pos) => { pan, gain }, from the camera
+    this.whereIs = null;   // (species) => the place of one of them
   }
 
   // Browsers only allow audio after a user gesture: call this from one.
@@ -30,35 +31,29 @@ export class Ambience {
     this.master.connect(ac.destination);
 
     // Reverb: a short decaying noise burst.
-    const len = ac.sampleRate * 1.6, ir = ac.createBuffer(2, len, ac.sampleRate);
+    const len = ac.sampleRate * 0.9, ir = ac.createBuffer(2, len, ac.sampleRate);
     for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
     this.verb = ac.createConvolver(); this.verb.buffer = ir;
     this.verbGain = ac.createGain(); this.verbGain.gain.value = 0.5;
     this.verb.connect(this.verbGain).connect(this.master);
 
-    // Looped noise: white, and brown (integrated) for the low hum.
-    const white = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), brown = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate);
-    const w = white.getChannelData(0), b = brown.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < w.length; i++) { const r = Math.random() * 2 - 1; w[i] = r; last = (last + 0.02 * r) / 1.02; b[i] = last * 3.5; }
-    const loop = (buf) => { const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; s.start(); return s; };
-    const layer = (buf, nodes) => {
-      let n = loop(buf);
-      for (const x of nodes) { n.connect(x); n = x; }
-      const g = ac.createGain(); g.gain.value = 0; n.connect(g); g.connect(this.master);
-      return g;
+    const layer = () => { const g = ac.createGain(); g.gain.value = 0; g.connect(this.master); return g; };
+    this.water = layer(); this.burble = layer(); this.rain = layer(); this.hum = layer();
+    // The loops are worked out one after another behind the game (up to about 50 ms each), so the first click does not wait for them.
+    const loop = (g, make, nodes = []) => () => {
+      const d = make(), buf = ac.createBuffer(1, d.length, ac.sampleRate); buf.copyToChannel(d, 0);
+      const s = ac.createBufferSource(); s.buffer = buf; s.loop = true; let n = s; for (const x of nodes) { n.connect(x); n = x; } n.connect(g); s.start();
     };
-    const filt = (type, f, q = 0.7) => { const x = ac.createBiquadFilter(); x.type = type; x.frequency.value = f; x.Q.value = q; return x; };
-    this.water = layer(white, [filt('bandpass', 1100, 0.6), filt('lowpass', 3200)]);
-    const bf = filt('bandpass', 420, 2.5);
-    this.burble = layer(white, [bf]);
-    this.rain = layer(white, [filt('highpass', 1800), filt('lowpass', 9000)]);
-    this.hum = layer(brown, [filt('lowpass', 180)]);
-    // The burble wobbles like water finding its way.
-    const lfo = ac.createOscillator(), lg = ac.createGain();
-    lfo.frequency.value = 0.35; lg.gain.value = 250;
-    lfo.connect(lg); lg.connect(bf.frequency);
-    lfo.start();
+    const low = ac.createBiquadFilter(); low.type = 'lowpass'; low.frequency.value = 160;
+    const jobs = [
+      // (a fall is three loops of unequal length together, so it never audibly comes round)
+      ...[1.9, 2.3, 3.1].map((s) => loop(this.water, () => bubbleLoop(ac.sampleRate, s, { n: 480, r0: 0.7, r1: 5.5, spray: 0.35 }).map((v) => v * 0.6))),
+      loop(this.burble, () => bubbleLoop(ac.sampleRate, 7, { n: 26, r0: 2.4, r1: 8, skew: 1.2, gust: 0.8 })),
+      loop(this.hum, () => { const d = new Float32Array(ac.sampleRate * 3); let y = 0; for (let i = 0; i < d.length; i++) { y = (y + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = y * 3.5 * Math.min(1, i / 4000, (d.length - i) / 4000); } return d; }, [low]),
+      loop(this.rain, () => rainLoop(ac.sampleRate, 4)),
+    ];
+    const next = () => { jobs.shift()?.(); if (jobs.length) setTimeout(next, 120); };
+    setTimeout(next, 60);
     document.addEventListener('visibilitychange', () => { document.hidden ? ac.suspend() : ac.resume(); });
   }
 
@@ -77,52 +72,40 @@ export class Ambience {
     const ac = this.ac, now = ac.currentTime;
     this.t += dt;
     const falls = live.water?.falls ?? 0, pumping = live.water?.pumpRunning ? 1 : 0;
-    const rain = clamp(live.env?.rain ?? 0, 0, 1);
-    const light = live.clock?.light ?? 1;
-    const night = clamp(1 - light * 1.6, 0, 1);
-    this.ramp(this.water, clamp(falls * 0.07 + pumping * 0.03, 0, 0.32));
-    this.ramp(this.burble, clamp(falls * 0.03 + (live.water?.pools ?? 0) * 0.01, 0, 0.14));
-    this.ramp(this.rain, rain * 0.3, 0.6);
-    this.ramp(this.hum, 0.16 + light * 0.05);
-    const frogs = (live.census ?? []).filter((c) => ['dartfrog', 'strawberry', 'toad', 'leucomelas', 'auratus'].includes(c.id)).reduce((s, c) => s + c.n, 0);
+    const rain = clamp(live.env?.rain ?? 0, 0, 1), light = live.clock?.light ?? 1, night = clamp(1 - light * 1.6, 0, 1);
+    this.ramp(this.water, falls ? clamp(0.16 + falls * 0.09, 0, 0.55) : 0);
+    this.ramp(this.burble, clamp((falls ? 0.12 : 0) + pumping * 0.1, 0, 0.25));
+    this.ramp(this.rain, rain * 0.6, 0.6);
+    this.ramp(this.hum, 0.1 + light * 0.04);
     const humid = clamp(((live.env?.humidity ?? 70) - 60) / 30, 0, 1);
-
-    if (night > 0.3 && this.t > this.nextChirp) { this.cricket(now, night * humid); this.nextChirp = this.t + 0.5 + Math.random() * 1.6; }
-    if (frogs && this.t > this.nextCall && (night > 0.3 || rain > 0.3)) { this.call(now, clamp(0.3 + rain * 0.6, 0, 1)); this.nextCall = this.t + 2 + Math.random() * 6 / (1 + rain * 2); }
-    if (humid > 0.3 && this.t > this.nextDrip) { this.drip(now); this.nextDrip = this.t + 1.5 + Math.random() * 5 / (1 + rain * 3); }
-  }
-
-  // A burst of three fast pulses of a high tone.
-  cricket(t, vol) {
-    const ac = this.ac, f = 3600 + Math.random() * 700;
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.type = 'sine'; o.frequency.value = f;
-    g.gain.setValueAtTime(0, t);
-    for (let i = 0; i < 3; i++) { const s = t + i * 0.07; g.gain.linearRampToValueAtTime(0.028 * (0.3 + vol), s + 0.02); g.gain.linearRampToValueAtTime(0, s + 0.055); }
-    o.connect(g); g.connect(this.master); g.connect(this.verb);
-    o.start(t); o.stop(t + 0.3);
-  }
-
-  // A soft two-note frog "unk".
-  call(t, vol) {
-    const ac = this.ac, base = 300 + Math.random() * 160;
-    for (let i = 0; i < 2; i++) {
-      const s = t + i * 0.16;
-      const o = ac.createOscillator(), g = ac.createGain();
-      o.type = 'triangle'; o.frequency.setValueAtTime(base * 1.25, s); o.frequency.exponentialRampToValueAtTime(base, s + 0.12);
-      g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.06 * vol, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0005, s + 0.16);
-      o.connect(g); g.connect(this.master); g.connect(this.verb);
-      o.start(s); o.stop(s + 0.2);
+    // One voice at a time: a frog of a species whose hour it is, more often in the rain and the more of them there are.
+    if (this.t > this.nextCall) {
+      const up = (live.census ?? []).filter((c) => VOICES[c.id] && c.n && Math.random() < VOICES[c.id].day * (1 - night) + (1 - VOICES[c.id].day) * night);
+      const c = up[(Math.random() * up.length) | 0];
+      if (c) { const V = VOICES[c.id], [a, b] = V.gap; this.voice(V, this.whereIs?.(c.id)); this.nextCall = this.t + (a + (b - a) * Math.random()) / ((1 + rain) * (1 + Math.min(c.n, 6) * 0.12)); } else this.nextCall = this.t + 3;
     }
+    if (humid > 0.3 && this.t > this.nextDrip) { this.play('drip', null, 0.5 + Math.random() * 0.6); this.nextDrip = this.t + 2.5 + Math.random() * 8 / (1 + rain * 4); }
   }
 
-  // A drop falling into water: a short rising sine ping, mostly reverb.
-  drip(t) {
-    const ac = this.ac, f = 700 + Math.random() * 900;
-    const o = ac.createOscillator(), g = ac.createGain();
-    o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.9, t + 0.09);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0004, t + 0.22);
-    o.connect(g); g.connect(this.master); g.connect(this.verb);
-    o.start(t); o.stop(t + 0.3);
+  // Where a sound goes: panned and turned down for its place in the tank, with a little of the room behind it.
+  bus(pos, room = 0.35, loud = 1) {
+    const ac = this.ac, g = ac.createGain(), at = (pos && this.where?.(pos)) || { pan: 0, gain: 1 };
+    g.gain.value = at.gain * loud; let n = g;
+    if (ac.createStereoPanner && at.pan) { const p = ac.createStereoPanner(); p.pan.value = clamp(at.pan, -1, 1); g.connect(p); n = p; }
+    const w = ac.createGain(); w.gain.value = room; n.connect(this.master); n.connect(w); w.connect(this.verb);
+    setTimeout(() => { n.disconnect(); w.disconnect(); }, 5000);
+    return g;
+  }
+
+  voice(V, pos) { V.call(this.ac, this.bus(pos, 0.6, 1.6), this.ac.currentTime + 0.02); }
+
+  // One short sound. The same one is not repeated within its own moment (twenty springtails placed at once are one sound).
+  play(name, pos = null, v = 1) {
+    if (!this.ac || !this.on || this.ac.state !== 'running' || !SFX[name]) return;
+    const now = this.ac.currentTime, gap = name === 'dig' ? 0.16 : name === 'pat' ? 0.09 : 0.05;
+    if (now - (this.last[name] ?? -1) < gap) return;
+    this.last[name] = now;
+    const dry = name === 'tick' || name === 'no' || name === 'switch';
+    SFX[name](this.ac, this.bus(pos, dry ? 0.05 : 0.35), now + 0.004, v);
   }
 }

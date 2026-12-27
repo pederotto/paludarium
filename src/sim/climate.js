@@ -209,9 +209,11 @@ export class Climate {
 
   summarise() {
     const n = this.nx * this.nz, m = this.mean;
-    let a = 0, b = 0, c = 0, d = 0;
-    for (let k = 0; k < n; k++) { a += this.hum[k]; b += this.temp[k]; c += this.light[k]; d += this.soil[k]; }
-    m.hum = a / n; m.temp = b / n; m.light = c / n; m.soil = d / n;
+    let a = 0, b = 0, c = 0, d = 0, land = 0;
+    // (the soil's mean is of the soil: a pool's floor counted too, and a tank with a big pool was "soggy" for good)
+    const under = this.f?.water;
+    for (let k = 0; k < n; k++) { a += this.hum[k]; b += this.temp[k]; c += this.light[k]; if (!(under?.[k] > 0.3)) { d += this.soil[k]; land++; } }
+    m.hum = a / n; m.temp = b / n; m.light = c / n; m.soil = land ? d / land : 1;
     let lo = Infinity, hi = -Infinity, tlo = Infinity, thi = -Infinity;
     for (let k = 0; k < n; k++) { lo = Math.min(lo, this.hum[k]); hi = Math.max(hi, this.hum[k]); tlo = Math.min(tlo, this.temp[k]); thi = Math.max(thi, this.temp[k]); }
     m.humRange = [lo, hi]; m.tempRange = [tlo, thi];

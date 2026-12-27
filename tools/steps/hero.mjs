@@ -1,7 +1,7 @@
 // A clean hero shot of a generated terrarium for the README (interface hidden).
 export default async (page, shot, name) => {
   if (name !== 'desktop') return;
-  await page.getByRole('button', { name: /generated terrarium/i }).click({ force: true });
+  await page.getByRole('button', { name: /Ready-made worlds/i }).click({ force: true });
   await page.waitForTimeout(3000);
   await page.locator('.tile', { hasText: /Cascade canyon/i }).first().click({ force: true });
   await page.waitForTimeout(9000);

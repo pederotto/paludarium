@@ -357,6 +357,25 @@ class Gen {
     return made;
   }
 
+  // The wall's own climber (presets.js CLIMBERS): colonies that set out low or from the sides and spread over the background, thickest under the
+  // lamp, leaving the falls and the wettest rock bare, as the back of a planted tank grows in.
+  clothe() {
+    const [id, much] = this.P?.climber ?? []; if (!id) return 0;
+    const W = this.W, L = W.water.level, want = Math.round(24 * much * this.wallA), step = 5.5;
+    const free = (x, y) => Math.abs(x) < this.w / 2 - 2.5 && y < this.h - 5 && y > L + 4 && y > this.T.heightAt(x, this.Wl.zAt(x, y) + 2.5) + 1.5 && W.water.surfaceAt(x, this.Wl.zAt(x, y) + 1) === -Infinity
+      && !W.water.nearestFall(V3(x, y, this.Wl.zAt(x, y) + 1), 6);
+    const tips = [], rootless = () => { for (let t = 0; t < 60; t++) { const s = this.r() < 0.55 ? (this.r() < 0.5 ? -1 : 1) * this.rand(0.62, 0.95) : this.rand(-0.6, 0.6), x = this.X(s), y = this.rand(L + 5, this.h - 8); if (free(x, y)) return [x, y, this.rand(0.3, 2.8)]; } return null; };
+    let made = 0;
+    for (let k = 0; k < want * 7 && made < want; k++) {
+      if (tips.length < 3 || this.r() < 0.06) { const q = rootless(); if (!q) break; tips.push(q); }
+      const i = Math.floor(this.r() * tips.length), [x, y, a] = tips[i], b = a + this.rand(-0.7, 0.7), nx = x + Math.cos(b) * step, ny = y + Math.sin(b) * step * 0.9;
+      if (!free(nx, ny)) { tips.splice(i, 1); continue; }
+      const p = this.wallPlant(id, nx, ny, { scale: this.rand(0.75, 1.15), grown: this.rand(0.75, 1) });
+      if (p) { made++; tips.push([nx, ny, b]); if (this.r() < 0.35) tips[i] = [x, y, a + (this.r() < 0.5 ? 1.2 : -1.2)]; } else if (this.r() < 0.5) tips.splice(i, 1); else tips[i] = [nx, ny, b];
+    }
+    return made;
+  }
+
   // Clusters of one plant: `groups` centres, each with up to `each` plants within `radius` cm.
   clusters(id, groups, each, test, { radius = 7, gap = 3, scale, grown } = {}) {
     let made = 0;
@@ -441,7 +460,9 @@ class Gen {
     const probe = (L) => { W.water.setLevel(L); for (let k = 0; k < 40; k++) H.step(1 / 30); W.water.syncLevel(); return W.usable().share; };
     let best = { L: L0, d: Math.abs(W.usable().share - target), share: W.usable().share };
     if (best.d <= 0.04) return best;        // within 0.04 of the band's middle: the plants still to come and the settling move it a little
-    let a = L0 * 0.35, b = L0 * 2.2;
+    // Never so low that the pump draws air (27 Dec 2026: Chocó opened "In trouble", its pool drained to 0.02 litres for the frogs' share of land).
+    const wet = H.f.h[H.seed] + 1.7, low = Math.min(L0, Math.max(L0 * 0.35, wet));
+    let a = low, b = L0 * 2.2;
     for (let it = 0; it < 12; it++) {
       const m = (a + b) / 2, s = probe(m), d = Math.abs(s - target);
       if (d < best.d) best = { L: m, d, share: s };
@@ -795,7 +816,7 @@ function rockWall(g, { L = 0, style = 'crag', moss = 0.8, rock = 0.5, mossMin = 
     const [, gy] = g.WF.gradient(x, y);
     const top = smooth(0.15, 0.7, -gy);           // ledges that face up gather moss
     const mo = g.n(x, y, 0.13) + g.n(x, y, 0.4) * 0.4 + top * 0.35;
-    if (y > L + mossMin && mo > moss) { m[MAT.moss] = 0.85; m[MAT.rock] = 0.15; }
+    if (y > L + mossMin && mo > moss - 0.08) { const k = 0.85 * smooth(moss - 0.08, moss + 0.07, mo); m[MAT.moss] = k; m[MAT.rock] = 0.15 + (0.85 - k) * 0.7; m[MAT.stone] = (0.85 - k) * 0.3; }   // (thins out at its edge: cut hard it was camouflage)
     else if (mo > rock) { m[MAT.rock] = 0.7; m[MAT.stone] = 0.3; }
     else m[MAT.stone] = 1;
   });
@@ -1223,7 +1244,7 @@ BUILDERS.reedpool = (g) => {
 };
 BUILDERS.matano = (g) => {
   BUILDERS.blackwater(g);
-  restock(g, ['cardinal', 'cory', 'shrimp'], { setpoint: 26, filterKind: 'canister', prefilter: true, mediaBio: 1, waterSource: 'hard', ph: 8.1, gh: 13 }, ['filterCanister']);
+  restock(g, ['cardinal', 'cory', 'shrimp'], { setpoint: 26, filterKind: 'canister', prefilter: true, mediaBio: 1, waterSource: 'hard', ph: 8.1, gh: 9 }, ['filterCanister']);
   const Z = g.zones(g.info.L);
   // Slate: caves in the deep water and a ramp up the bank.
   for (let k = 0; k < g.cover(3); k++) { const c = g.spot(Z.deep(5), 300); if (c) g.piece('slate', c.x, c.z, { size: (12 + g.r() * 6) * g.k, rot: g.r() * 6.28, tilt: 0.25 + g.r() * 0.3 }); }
@@ -1460,6 +1481,7 @@ export function generateTerrarium(world, { preset, seed = 1, tier } = {}) {
   world.setGround?.(groundForBiotope(PRESETS[preset].biotope));
   BUILDERS[PRESETS[preset].layout ?? preset](g);
   g.stock();
+  g.clothe();
 
   // Let everything settle into the finished picture.
   const W = world;
@@ -1468,6 +1490,10 @@ export function generateTerrarium(world, { preset, seed = 1, tier } = {}) {
   // (a lower level can leave a floater on the mud: a new set has none)
   for (const p of [...W.plants.list]) if (PLANTS[p.id].habitat === 'floating' && strandedFloater(W, p)) W.plants.remove(p);
   for (const id of g.gear) W.equipment.buy(id);
+  // A tank two months old has reached its thermostat: it opened at 23 °C whatever lived in it, with "too cold" as the first words of half the sets.
+  const E = W.env; if (E.chill && E.temp > E.coolSet) E.temp = E.coolSet; else if (E.heater && E.temp < E.setpoint) E.temp = E.setpoint;
+  const rh = g.P.climate?.rh; if (rh) E.humidity = Math.max(E.humidity, Math.min(94, (rh[0] + rh[1]) / 2));   // and its place's air, not 85 % for every one
+  for (const b of W.water.bodies?.list ?? []) b.temp = E.temp;
   W.climate.settle();
   W.humus?.seed();   // a little leaf litter and humus under the plants
   W.updateMoss();

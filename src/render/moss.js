@@ -75,8 +75,8 @@ export class MossView {
         const o = i * 9, r = s[o + 7], t = s[o + 8]; p.set(s[o], s[o + 1], s[o + 2]); N.set(s[o + 3], s[o + 4], s[o + 5]); c.add(p);
         q.setFromUnitVectors(up, N).multiply(turn.setFromAxisAngle(up, r * 6.2832 * 7)); m.compose(p, q, S.setScalar(s[o + 6])).toArray(mat, k * 16);
         // the mat's own colour (the picture's mean, toned and domed as shaders.js mossOn does it), a little different from tuft to tuft
-        const g = (0.88 + 0.24 * ((r * 13) % 1)) * (domeAt(p.x, p.y, p.z) * 0.9 + 0.42), y = ease(-0.45, 0.45, t), w = ease(0.35, 0.75, t) * 0.6, tone = (a, b, c) => { const m = a + (b - a) * y; return m + (c - m) * w; };
-        col[k * 3] = 0.15 * g * tone(0.82, 1.1, 1.25); col[k * 3 + 1] = 0.195 * g * tone(0.84, 1.04, 0.82); col[k * 3 + 2] = 0.04 * g * tone(0.66, 0.82, 0.75);
+        const g = (0.88 + 0.24 * ((r * 13) % 1)) * (domeAt(p.x, p.y, p.z) * 1.15 + 0.22), y = ease(-0.45, 0.45, t), w = ease(0.35, 0.75, t) * 0.6, tone = (a, b, c) => { const m = a + (b - a) * y; return m + (c - m) * w; };
+        col[k * 3] = 0.15 * g * tone(0.62, 1.0, 1.25); col[k * 3 + 1] = 0.195 * g * tone(0.72, 1.0, 0.82); col[k * 3 + 2] = 0.04 * g * tone(0.58, 0.74, 0.75);
         seat[k * 4] = p.x; seat[k * 4 + 1] = p.y; seat[k * 4 + 2] = p.z; seat[k * 4 + 3] = (r * 101) % 1; k++;
       }
       cells.push({ from, n: list.length, c: c.divideScalar(list.length), d: 0 }); yield;

@@ -289,6 +289,7 @@ export class Sim {
     E.mold = clamp(E.mold + (rate * d) / 1440 * 1.2 * (rate > 0 ? W.realism?.mould ?? 1 : 1), 0, 1);
     U.mold.value = E.mold;
     U.condense.value = E.condense;
+    U.damp.value = clamp((E.humidity - 45) / 40, 0, 1);
   }
 
   animals(d, light) {

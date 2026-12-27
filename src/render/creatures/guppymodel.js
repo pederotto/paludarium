@@ -5,6 +5,7 @@
 //   guppyModel(look, meta) -> Promise<{ lo, hi, textures, finish }>   (meta: the manifest's "guppy" entry)
 import * as THREE from 'three/webgpu';
 import { loadCreatureGLB, creaturePartGeometry } from './glb.js';
+import { bendAt } from '../../util/fishhead.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { parseGuppyLook, tailSize } from '../../content/guppy.js';
 import { paintGuppyModel } from './guppypaint.js';
@@ -82,6 +83,9 @@ function seatEyes(geo, eye) {
   const par = new Int32Array(n).map((_, i) => i), root = (i) => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
   const tri = I ? I.count : n, at = (k) => (I ? I.getX(k) : k);
   for (let k = 0; k < tri; k += 3) { const a = at(k), b = at(k + 1), c = at(k + 2); if (near(a) || near(b) || near(c)) { par[root(b)] = root(a); par[root(c)] = root(a); } }
+  // (a picture's seam cuts a ball in two halves that share places, not points: moved each on its own, a crack opened across the pupil)
+  const place = new Map();
+  for (let i = 0; i < n; i++) if (near(i)) { const q = `${Math.round(P.getX(i) * 5e3)},${Math.round(P.getY(i) * 5e3)},${Math.round(P.getZ(i) * 5e3)}`; if (place.has(q)) par[root(i)] = root(place.get(q)); else place.set(q, i); }
   const groups = new Map();
   for (let i = 0; i < n; i++) if (near(i)) { const g = root(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(i); }
   let moved = 0;
@@ -169,6 +173,7 @@ function wearTail(body, tail, zCut, zEnd) {
     tr[i * 4 + 1] = 21 + 0.98 * (E ? E.getX(i) : 0);              // the tail (21) + how near its rim (finRig, material.js finFray)
   }
   t.setAttribute('rig', new THREE.BufferAttribute(tr, 4));
+  if (g.attributes.head && !t.attributes.head) t.setAttribute('head', new THREE.BufferAttribute(new Float32Array(tp.count * 4), 4));      // (a tail has no jaw: without this the whole fish would lose his)
   for (const name of Object.keys(t.attributes)) if (!g.attributes[name]) t.deleteAttribute(name);
   for (const name of Object.keys(g.attributes)) if (!t.attributes[name]) g.deleteAttribute(name);
   const out = mergeGeometries([g, t], false);
@@ -258,13 +263,14 @@ async function strainModel(look, st, meta) {
     const [g, parts] = await Promise.all([loadCreatureGLB(`guppy-${look}`, { ...meta, file: st.file, lo: st.lo, legs: false }), pixels(new URL(st.parts, base()).href)]);
     if (!g) return null;
     const P = { N: parts.N, H: parts.H, data: parts.data };
-    const lo = finRig(g.lo.clone(), P), hi = g.hi === g.lo ? lo : finRig(g.hi.clone(), P);
+    const lo = finRig(g.lo.clone(), P); if (st.bend && g.hi !== g.lo) { const A = lo.attributes.position; for (let i = 0; i < A.count; i++) A.setX(i, A.getX(i) - bendAt(st.bend, A.getZ(i))); }      // (the near mesh has had its bent head put straight: tools/fish/cut-scans.mjs)
+    const hi = g.hi === g.lo ? lo : finRig(g.hi.clone(), P);
     return { lo, hi, textures: g.textures };
   })());
   const w = await STRAIN.get(look);
   if (!w) return null;
   const e = st.eye ? eyes(st, false) : null;
-  return { lo: w.lo, hi: w.hi, textures: w.textures, finish: e ? { eyes: e } : {} };
+  return { lo: w.lo, hi: w.hi, textures: w.textures, finish: { ...(e ? { eyes: e } : {}), ...(st.head ? { head: st.head } : {}) } };
 }
 
 export async function guppyModel(look, meta) {
@@ -302,5 +308,5 @@ export async function guppyModel(look, meta) {
   })());
   const w = await SHAPED.get(key);
   const e = eyes(m, parseGuppyLook(look)?.ground === 'albino', w.hi.userData.eyeC ?? m.eye?.c);
-  return { lo: w.lo, hi: w.hi, textures: { map, normalMap: null, roughnessMap: null }, finish: e ? { eyes: e } : {} };
+  return { lo: w.lo, hi: w.hi, textures: { map, normalMap: null, roughnessMap: null }, finish: { ...(e ? { eyes: e } : {}), ...(m.head ? { head: m.head } : {}) } };
 }

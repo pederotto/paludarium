@@ -59,6 +59,33 @@ Rules that came out of it:
 
 Depth, eye and fin places were measured by eye on free photographs named in `species.mjs` (measured only: no pixel of them is in the game) and on FishBase's counts.
 
+## The head: skull, jaw and gill covers (26 Dec 2026)
+Before this no fish opened its mouth: they hung in the water with painted faces and "ate" with shut lips. Now every fish (15 species, the guppy with both sexes and
+16 strains) has a cut mouth with an inside, gill covers with a free edge, and four movements of real bones: the lower jaw about the quadrate-articular joint, the upper lip
+forward (carps, loaches, perch-like fish; not tetras), the floor of the mouth down, the gill covers out.
+
+- **When** (`util/fishhead.js`, stepped by `Animals.fishHead`): breathing all the time, mouth before gill covers, faster after a sprint, in poor water and in small fish; a bite
+  timed so that the mouth is widest as the food goes in; chewing; a yawn now and then, which is catching; a cough that rinses the gills; bettas flare at each other.
+- **Drawing**: each vertex of the near mesh carries `_HEAD` (share of the jaw's turn, cm behind the cover's hinge, cm the lip slides, cm the floor drops); the pose rides in the last
+  texel of the fish's row of the backbone texture (`fishskel.js` `headVertex`; `headPoint` is the same sum for tests). The far mesh has no mouth. Inside is flesh (material id 5), dark when shut.
+- **Making**: `tools/fish/headcut.mjs` cuts, `heads.mjs` says where. Built fish get their heads from `build.mjs`. Scanned and generated ones from
+  `node tools/fish/cut-scans.mjs [ids]`, which always cuts the untouched model in `art-src/fish-heads/`: **run it again after `import-creatures`, `guppy-import.mjs` or `photo-skin.mjs`**, or the
+  fish has a painted mouth again (`tests/fishhead.test.mjs` fails). Then `skulls.mjs --write` and the portraits.
+- **Skull**: the teleost plan of `tools/rig/skull.mjs`, fitted inside every head by `tools/fish/skulls.mjs` (docs/SKELETON.md).
+- **Looking**: `head-view.mjs` (a second, no browser), `tools/steps/fish-heads.mjs` (every pose in the game's shader), `fish-look.mjs` with `HEAD=0.62 POSE=…` (in a finished tank),
+  `fish-breath.mjs` (a running tank: breaths, bites, yawns, flares in numbers).
+
+In a running tank at 60 frames a second: 107 to 137 breaths a minute in fish of 3 to 5 cm, 82 to 90 in the 10 to 12 cm ones (a zebrafish: 94 at rest, 145 short of oxygen); every meal had
+its bite, the mouth 0.68 to 1 open as the food went in. Frame cost in blackwater: 9.8 ms against 9.9 before (no difference). A species added to a tank builds two to three more shaders (0.2 s
+until it is there, 0.11 to 0.16 before; longest frame 36 to 45 ms in both).
+
+Sources: order of a bite: Whitlow et al. 2022 (doi 10.1242/jeb.243283), Galindo et al. 2019 (10.1111/ede.12299), Camp and Brainerd 2015 (10.1093/icb/icv034); breathing: Rahbar et al. 2016
+(10.1371/journal.pone.0154261), Hughes and Shelton 1958; yawns: Galotti et al. 2025 (10.1038/s42003-025-08004-z). **Estimates**: every opening angle, how the rate falls with size, how long and how
+often a fish yawns or flares.
+
+Lessons: a distance measured square to a slanting line is not the height above it (the guppies' lips stood half a per cent of a length apart); an eyeball cut in two by its picture's seam must be moved
+as one (a crack ran across every male guppy's pupil since October); a fish that cannot turn tightly enough circles its food for ever, so near it a fish brakes to turn.
+
 ## Speed, rest and time of day
 Body lengths (BL) a second, nine species in one tank (`tools/steps/fish-start.mjs`, 25 Dec 2026). A real school of 7 cm fish cruises at about 1 BL/s (Nadler 2018).
 
@@ -101,9 +128,11 @@ Fish hung in one place for minutes or were set down elsewhere by the safety net.
 Two other seeds of each, 120 s: 0 to 3 moved, no fish still for more than 4 s. Hillstream loach in Cascade: 2 moved in 120 s.
 
 ## Open
-1. **Bodies.** The built fish are drawn from measurements, not from scans. A good model or a set of photographs from the owner would still improve them, the betta's head first.
+1. **Bodies.** The built fish are drawn from measurements, not from scans. A good model or a set of photographs from the owner would still improve them, the betta first.
 2. Guppy: the rim of the tail is still ragged in some strains. Hillstream loach: colour only, no relief or surface picture.
 3. The rainbowfish's and bullhead's pictures are patchworks from the generator: toned down, not repainted.
 4. The muscles' timing is computed and tested, but shows only as the swelling of the flank.
 5. No change of heading per kick.
-6. Cruising speed by body size, top escape speed and resting shares have no source yet (`est`).
+6. Heads: the female guppy's tiny mouth is ragged very close up, the pale chub's gill edge is a little wavy, the rainbowfish has a pinhole in its nostril (from its scan). A corydoras waits under a
+   flake that still floats. Otocinclus and hillstream loach pump with their throats and never bite.
+7. Cruising speed by body size, top escape speed and resting shares have no source yet (`est`).

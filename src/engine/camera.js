@@ -7,6 +7,7 @@ import { TANK } from '../sim/tank.js';
 import { roomFrame } from './fittings.js';
 
 let installed = false;
+const SWAY = 46;
 const _ct = new THREE.Vector3(), _cp = new THREE.Vector3(), _cd = new THREE.Vector3();
 const _sph = new THREE.Spherical();
 
@@ -142,9 +143,9 @@ export class CameraRig {
     // from above like someone standing in the room, and the three-quarter view from the left a little further back. Both
     // look at the middle of the scene, so the slow orbit of the title screen turns round the tank and keeps it in place;
     // the menu's side of the screen is left out by shifting the picture, not the camera (setInset, ui/layout.js).
-    const R = this.roomDistance(), fr = roomFrame(TANK), down = 0.14, a = -0.36, Rh = R * 1.05, hz = -d * 0.1;
+    const R = this.roomDistance(), fr = roomFrame(TANK), down = 0.1, a = -0.36, Rh = R * 0.8, hz = -d * 0.1, hy = fr.y * 0.45 + h * 0.5 * 0.55;      // (26 Dec 2026: nearer, and at the tank more than at its cabinet)
     v.front = [0, fr.y + R * down, R, 0, fr.y, 0];
-    v.hero = [Rh * Math.sin(a), fr.y + Rh * down, hz + Rh * Math.cos(a), 0, fr.y, hz];
+    v.hero = [Rh * Math.sin(a), hy + Rh * down, hz + Rh * Math.cos(a), 0, hy, hz];
     return v;
   }
 
@@ -314,7 +315,9 @@ export class CameraRig {
   }
 
   // A slow orbit for the title screen and time-lapse: the free camera. Stopping it returns to the player's limits, if playing.
-  startOrbit(speed = 0.05) { this.orbit = speed; this.freeLimits(); }
+  // `sway` (radians): instead of going round, it leans that far to either side and back in SWAY seconds. The title screen does that: a tank stands with its
+  // back to something, and half of every turn showed the back.
+  startOrbit(speed = 0.05, sway = 0) { this.orbit = speed; this.sway = sway; this.swayT = 0; this.freeLimits(); }
   stopOrbit() {
     if (this.orbit == null) return;
     this.orbit = null;
@@ -336,7 +339,8 @@ export class CameraRig {
   }
 
   update(dt) {
-    if (this.orbit) this.controls.rotate(this.orbit * dt, 0, false);
+    if (this.orbit && this.sway) { const w = (Math.PI * 2) / SWAY; this.swayT += dt; this.controls.rotate(this.sway * w * Math.cos(this.swayT * w) * dt, 0, false); }
+    else if (this.orbit) this.controls.rotate(this.orbit * dt, 0, false);
     // Ease the projection centre toward the middle of the free area.
     const { l, r, t, b } = this.inset, { w, h } = this.size;
     const tx = (l - r) / 2, ty = (t - b) / 2;

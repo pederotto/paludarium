@@ -23,8 +23,8 @@ export default async (page, shot) => {
   ok('the showcase flag is cleared', s.showcase === false);
   ok('the game started on the standard tank', s.tank === 'standard' && s.screen === 'play');
   ok('counters start at zero', s.births === 0 && s.deaths === 0);
-  ok('the layout is the starter tank (106 animals, 51 plants, 21 pieces)', s.animals === 106 && s.plants === 51 && s.pieces === 21);
-  ok('one welcome line, day 1, nothing to undo', s.logs.length === 1 && s.logs[0].startsWith('Welcome') && s.day === 0 && s.undo === 0, JSON.stringify(s.logs));
+  ok('the layout is the hero tank (HERO in app/game.js: planted, stocked, with rock)', s.animals > 40 && s.plants > 60 && s.pieces > 12, `${s.animals} animals, ${s.plants} plants, ${s.pieces} pieces`);
+  ok('one opening line, day 1, nothing to undo', s.logs.length === 1 && s.day === 0 && s.undo === 0, JSON.stringify(s.logs));
   await shot('restart-play');
   ok('no page errors', !(await page.evaluate(() => (window.__errs ?? []).some((e) => e.startsWith('error') || e.startsWith('uncaught')))));
 };

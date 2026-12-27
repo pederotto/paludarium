@@ -36,8 +36,8 @@ const BAND = 10, WRAP = 100, JBAND = 2.5;
 const vq = (v) => Math.round(Math.max(0, v) * WRAP / BAND) * BAND / WRAP;
 const rOf = (od) => od / 20;                     // mm outer diameter -> cm radius
 const HOSE = new THREE.Color(0x2e3b41), CLIP = new THREE.Color(0xa6aeb2), BODY = new THREE.Color(0x242b30), CAPC = new THREE.Color(0x39444b);
-const GRILL = new THREE.Color(0x86979c), SLOT = new THREE.Color(0x151a1d), PIPE = new THREE.Color(0xc9ccc6);
-const FOAM = new THREE.Color(0x27333e), FOAM2 = new THREE.Color(0x34424e), CLEAR = new THREE.Color(0x9fb4b8), PVC = new THREE.Color(0xe8e8e2);
+const GRILL = new THREE.Color(0x343c3f), SLOT = new THREE.Color(0x0b0e0f), PIPE = new THREE.Color(0x24292c);
+const FOAM = new THREE.Color(0x27333e), FOAM2 = new THREE.Color(0x34424e), CLEAR = new THREE.Color(0x9fb4b8), PVC = new THREE.Color(0x2a2f32)      /* black, as display tanks are piped: white pipe drew the eye before any frog did (27 Dec 2026) */;
 const FHOSE = new THREE.Color(0x4c5e55), WATER = new THREE.Color(0x1f4b52), DIRT = new THREE.Color(0x4a3a24);
 // Each media stage clean, and what it turns to as it fills with mulm (lerped by its clog).
 const MEDIA = { mech: [0x2f6aa3, 0x4d3c25], bioSponge: [0x3d4f5f, 0x4a3f2c], bio: [0xb9b2a2, 0x5d5236], chem: [0x1a1c1e, 0x3e372c], floss: [0xe9e9e4, 0x8a7550] };
@@ -74,6 +74,7 @@ class Soup {
   tube(pts, r, color, seg = 7, v = 0, circuit = 0, { run = true, core = true, ri = r * 0.78, air = 0.05 } = {}) {
     const n = pts.length;
     if (n < 2) return;
+    seg = Math.max(seg, r > 0.7 ? 20 : 12);      // (round: seven sides were seen close up)
     const out = run ? this.tir : this.ti;
     const sweep = (rad, layer) => {
       const base = this.count;
@@ -105,7 +106,7 @@ class Soup {
   clamp(p, dir, r, color, run = this.run) {
     const was = this.run;
     this.run = run;
-    this.geo(new THREE.CylinderGeometry(r + 0.13, r + 0.13, 0.55, 12, 1, true), new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir), V(1, 1, 1)), color);
+    this.geo(new THREE.CylinderGeometry(r + 0.13, r + 0.13, 0.55, 32, 1, true), new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir), V(1, 1, 1)), color);
     this.run = was;
   }
   build() {
@@ -228,15 +229,16 @@ export class Plumbing {
     const q = vec2(al.x.sub(al.y.mul(gate).mul(this.clock).mul(float(1).sub(air.mul(0.25)))).div(0.28), around.mul(9)), c = floor(q);
     const h = hash2(c.add(al.z.mul(17)));
     const f = fract(q).sub(0.5).add(vec2(hash2(c.add(3.7)), hash2(c.add(9.1))).sub(0.5).mul(0.5));
-    const br = hash2(c.add(5.3)).pow(2).mul(0.24).add(0.1);
+    const br = hash2(c.add(5.3)).pow(2).mul(0.2).add(0.05);
     const d = length(f);
     const disc = smoothstep(br, br.sub(0.05), d).mul(step(h, air.mul(0.42).add(0.01))).mul(facing.mul(0.6).add(0.4));
-    const ring = smoothstep(br.mul(0.45), br.mul(0.85), d).mul(disc);       // a bubble is a bright rim round a clear middle
-    const bub = ring.mul(0.75).add(disc.mul(0.18));
+    // A bubble is a little ball of mirror: thin bright rim, clear middle, and the lamp as a spark on its shoulder.
+    const ring = smoothstep(br.mul(0.6), br, d).mul(disc), spark = smoothstep(br.mul(0.42), br.mul(0.12), length(f.sub(vec2(br.mul(0.3), br.mul(-0.3))))).mul(disc);
+    const bub = ring.mul(0.22).add(disc.mul(0.1)).add(spark.mul(0.8));
     const band = this.band();
-    const waterC = U.tint.mul(lit).add(U.tint.mul(band).mul(0.5));     // (the tank's own water: clear, or the colour of tea)
+    const waterC = U.tint.mul(lit).add(U.tint.mul(band).mul(0.06));     // (the tank's own water: clear, or the colour of tea)
     const bubC = vec3(0.92, 0.97, 1.0).mul(lit.add(0.2));
-    const waterA = mix(float(0.06), float(0.2), inAir).add(band.mul(0.22));
+    const waterA = mix(float(0.06), float(0.2), inAir).add(band.mul(0.035));
     const core = layer.greaterThan(0.5);
     m.colorNode = core.select(mix(waterC, bubC, clamp(bub.mul(1.4), 0, 1)), tint.mul(lit).add(hl));
     m.opacityNode = clamp(core.select(max(waterA, bub), wallA), 0, 1);
@@ -327,17 +329,17 @@ export class Plumbing {
     const wx = TANK.w / 2 - 1.5;
 
     // --- Pump housing with a screened intake ---------------------------------------------------------------------
-    S.geo(new THREE.CylinderGeometry(1.5, 1.6, 2.5, 18), cylM(px, g + 1.0, pz), BODY);
-    S.geo(new THREE.CylinderGeometry(1.3, 1.3, 0.5, 18), cylM(px, g + 2.4, pz), CAPC);
-    S.geo(new THREE.CylinderGeometry(1.72, 1.72, 1.15, 18, 1, true), cylM(px, g + 0.5, pz), GRILL);           // the strainer sleeve
+    S.geo(new THREE.CylinderGeometry(1.5, 1.6, 2.5, 32), cylM(px, g + 1.0, pz), BODY);
+    S.geo(new THREE.CylinderGeometry(1.3, 1.3, 0.5, 32), cylM(px, g + 2.4, pz), CAPC);
+    S.geo(new THREE.CylinderGeometry(1.72, 1.72, 1.15, 32, 1, true), cylM(px, g + 0.5, pz), GRILL);           // the strainer sleeve
     for (let k = 0; k < 16; k++) {                                                                               // its slots
       const a = (k / 16) * Math.PI * 2;
       S.geo(new THREE.BoxGeometry(0.2, 1.0, 0.16), new THREE.Matrix4().compose(V(px + Math.cos(a) * 1.76, g + 0.5, pz + Math.sin(a) * 1.76), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -a), V(1, 1, 1)), SLOT);
     }
-    for (const y of [-0.08, 1.08]) S.geo(new THREE.CylinderGeometry(1.8, 1.8, 0.14, 18), cylM(px, g + y, pz), CAPC);   // rings
+    for (const y of [-0.08, 1.08]) S.geo(new THREE.CylinderGeometry(1.8, 1.8, 0.14, 32), cylM(px, g + y, pz), CAPC);   // rings
     const flows = this.outletFlows(), [hid, hod] = pumpHose(H.pump.rate), HR = rOf(hod);
-    S.geo(new THREE.CylinderGeometry(hid / 20, hid / 20, 1.5, 10), cylM(px, g + 2.4, pz - 1.6, Math.PI / 2), BODY);   // the hose nipple, towards the back
-    S.geo(new THREE.CylinderGeometry(HR + 0.12, HR + 0.12, 0.35, 10), cylM(px, g + 2.4, pz - 2.2, Math.PI / 2), CAPC);
+    S.geo(new THREE.CylinderGeometry(hid / 20, hid / 20, 1.5, 32), cylM(px, g + 2.4, pz - 1.6, Math.PI / 2), BODY);   // the hose nipple, towards the back
+    S.geo(new THREE.CylinderGeometry(HR + 0.12, HR + 0.12, 0.35, 32), cylM(px, g + 2.4, pz - 2.2, Math.PI / 2), CAPC);
 
     // --- Hoses to the outlets -------------------------------------------------------------------------------------------
     // Smooth a list of points a little so the ground-following hose is not bumpy.
@@ -466,7 +468,7 @@ export class Plumbing {
     };
     // A bulkhead through the glass floor: its nut on the floor and its nut underneath.
     const bulkhead = (x, z, r) => {
-      S.geo(new THREE.CylinderGeometry(r + 0.45, r + 0.45, 0.3, 14), cylM(x, T.heightAt(x, z) + 0.1, z), CAPC);
+      S.geo(new THREE.CylinderGeometry(r + 0.45, r + 0.45, 0.3, 32), cylM(x, T.heightAt(x, z) + 0.1, z), CAPC);
       S.geo(new THREE.CylinderGeometry(r + 0.45, r + 0.45, 0.5, 6), cylM(x, -1.05, z), CAPC);
     };
     // The overflow: a standpipe from its bulkhead up to the water line, the pool spilling in over its slotted crown (or
@@ -476,8 +478,8 @@ export class Plumbing {
       W.water.hydro.ports.intake = { x, y: top, z, r: r + 0.3 };
       S.tube(line(V(x, top - 1.2, z), V(x, -0.8, z), Math.max(2, Math.ceil(top / 0.8))), r, PIPE, 10, vq(h.v), 2, { run: false, ri: h.id / 20, air: 0.7 });
       bulkhead(x, z, r);
-      if (foam) { S.geo(new THREE.CylinderGeometry(r + 1.1, r + 1.1, 3.4, 14), cylM(x, top - 1.3, z), FOAM.clone().lerp(DIRT, (st.mech ?? 0) * 0.7)); return; }
-      S.geo(new THREE.CylinderGeometry(r + 0.3, r + 0.3, 1.6, 14, 1, true), cylM(x, top - 0.6, z), GRILL);
+      if (foam) { S.geo(new THREE.CylinderGeometry(r + 1.1, r + 1.1, 3.4, 32), cylM(x, top - 1.3, z), FOAM.clone().lerp(DIRT, (st.mech ?? 0) * 0.7)); return; }
+      S.geo(new THREE.CylinderGeometry(r + 0.3, r + 0.3, 1.6, 32, 1, true), cylM(x, top - 0.6, z), GRILL);
       for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; S.geo(new THREE.BoxGeometry(0.16, 1.0, 0.12), new THREE.Matrix4().compose(V(x + Math.cos(a) * (r + 0.32), top - 0.3, z + Math.sin(a) * (r + 0.32)), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -a), V(1, 1, 1)), SLOT); }
     };
     // The return: a pipe up from its bulkhead, a nozzle (70% of the hose's bore: twice its speed) jetting the clean water out.
@@ -489,7 +491,7 @@ export class Plumbing {
       if (dir.lengthSq() < 1) dir.set(0, 0, 1);
       dir.normalize();
       const ang = Math.atan2(dir.x, dir.z);
-      S.geo(new THREE.CylinderGeometry(r * 0.7, r, 1.4, 10), new THREE.Matrix4().compose(V(x, y, z).addScaledVector(dir, 0.6), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, ang, 0, 'YXZ')), V(1, 1, 1)), PIPE);
+      S.geo(new THREE.CylinderGeometry(r * 0.7, r, 1.4, 32), new THREE.Matrix4().compose(V(x, y, z).addScaledVector(dir, 0.6), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, ang, 0, 'YXZ')), V(1, 1, 1)), PIPE);
       jet(V(x, y, z).addScaledVector(dir, 1.3), dir.clone().setY(-0.04), r * 0.7, h.v / 0.49);
       W.water.hydro.ports.ret = { x: x + dir.x * 1.3, y, z: z + dir.z * 1.3, dx: dir.x, dz: dir.z, D: 0.07 * h.id };
     };
@@ -531,8 +533,8 @@ export class Plumbing {
           const hi = hoseOf.intake, ho = hoseOf.return, top = y0 + bh + 0.8;
           // The drain comes in through the lid into the inlet chamber; the pump's outlet goes up through it to the return.
           S.tube(line(V(at.in, top + 1.5, z), V(at.in, y0 + bh - 4, z), 6), rOf(hi.od) * 0.85, PIPE, 10, vq(hi.v), 2, { ri: hi.id / 20, air: 0.6 });
-          S.geo(new THREE.CylinderGeometry(2.1, 2.3, 5.5, 14), cylM(at.pump, y0 + 3.3, z), BODY);
-          S.geo(new THREE.CylinderGeometry(1.4, 1.4, 1.2, 12), cylM(at.pump, y0 + 6.6, z), CAPC);
+          S.geo(new THREE.CylinderGeometry(2.1, 2.3, 5.5, 32), cylM(at.pump, y0 + 3.3, z), BODY);
+          S.geo(new THREE.CylinderGeometry(1.4, 1.4, 1.2, 32), cylM(at.pump, y0 + 6.6, z), CAPC);
           S.tube(line(V(at.pump, y0 + 7, z), V(at.pump, top + 1.5, z), 8), rOf(ho.od) * 0.85, PIPE, 10, vq(ho.v), 2, { ri: ho.id / 20 });
           overflow(f.x, f.z, false, hi);
           ret(f.rx, f.rz, ho);
@@ -585,31 +587,31 @@ export class Plumbing {
         const f = fittings([R + 1.5, R + 1.5]);
         if (f) {
           const { x, z } = f.box, y0 = FLOOR, top = y0 + FILTER_TOP.canister;
-          S.geo(new THREE.CylinderGeometry(R + 0.6, R + 0.9, 2.4, 22), cylM(x, y0 + 1.2, z), BODY);          // the foot
+          S.geo(new THREE.CylinderGeometry(R + 0.6, R + 0.9, 2.4, 32), cylM(x, y0 + 1.2, z), BODY);          // the foot
           // The clear shell: a ring at the foot and under the head and four slim ribs (the clear wall itself is not drawn).
-          for (const y of [y0 + 2.7, top - 0.3]) S.geo(new THREE.CylinderGeometry(R + 0.3, R + 0.3, 0.6, 22, 1, true), cylM(x, y, z), CAPC);
+          for (const y of [y0 + 2.7, top - 0.3]) S.geo(new THREE.CylinderGeometry(R + 0.3, R + 0.3, 0.6, 32, 1, true), cylM(x, y, z), CAPC);
           for (let k = 0; k < 4; k++) { const a = (k + 0.5) * Math.PI / 2; box(0.5, top - y0 - 2.4, 0.5, x + Math.cos(a) * (R + 0.3), (top + y0 + 2.4) / 2, z + Math.sin(a) * (R + 0.3), CAPC); }
           // The baskets from the bottom up, the way the water rises through them.
           let y = y0 + 2.6;
           for (const [id, h] of [['mech', 7.5], ['bio', 10.5], ['floss', 4], ['chem', 4.5]]) {
             const c = st[id === 'floss' ? 'chem' : id] ?? 0, col = media(id, c);
-            S.geo(new THREE.CylinderGeometry(R - 0.4, R - 0.4, h - 0.4, 22), cylM(x, y + h / 2, z), id === 'bio' ? col.clone().multiplyScalar(0.55) : col);
-            S.geo(new THREE.CylinderGeometry(R - 0.1, R - 0.1, 0.35, 22, 1, true), cylM(x, y + h - 0.2, z), BODY);   // the basket's rim
+            S.geo(new THREE.CylinderGeometry(R - 0.4, R - 0.4, h - 0.4, 32), cylM(x, y + h / 2, z), id === 'bio' ? col.clone().multiplyScalar(0.55) : col);
+            S.geo(new THREE.CylinderGeometry(R - 0.1, R - 0.1, 0.35, 32, 1, true), cylM(x, y + h - 0.2, z), BODY);   // the basket's rim
             if (id === 'bio') {
               // Ceramic rings seen through the shell: short open tubes end-on, in the front half.
               for (let k = 0; k < 24; k++) {
                 const a = -Math.PI * 0.1 + ((k * 7) % 24) / 24 * Math.PI * 1.2, yy = y + 1.2 + ((k * 5) % 8) * 1.1;
-                S.geo(new THREE.CylinderGeometry(0.6, 0.6, 0.9, 8, 1, true), new THREE.Matrix4().compose(V(x + Math.cos(a) * (R - 0.3), yy, z + Math.sin(a) * (R - 0.3)), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), V(Math.cos(a), 0, Math.sin(a))), V(1, 1, 1)), col);
+                S.geo(new THREE.CylinderGeometry(0.6, 0.6, 0.9, 32, 1, true), new THREE.Matrix4().compose(V(x + Math.cos(a) * (R - 0.3), yy, z + Math.sin(a) * (R - 0.3)), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), V(Math.cos(a), 0, Math.sin(a))), V(1, 1, 1)), col);
               }
             }
             y += h;
           }
           // The pump head: motor, cap, and the valve block with the two hose stems (in over the left, out over the right).
-          S.geo(new THREE.CylinderGeometry(R + 0.4, R + 0.6, 5, 22), cylM(x, top + 2.5, z), BODY);
-          S.geo(new THREE.CylinderGeometry(R - 3, R - 2, 2.2, 22), cylM(x, top + 6, z), CAPC);
+          S.geo(new THREE.CylinderGeometry(R + 0.4, R + 0.6, 5, 32), cylM(x, top + 2.5, z), BODY);
+          S.geo(new THREE.CylinderGeometry(R - 3, R - 2, 2.2, 32), cylM(x, top + 6, z), CAPC);
           const hi = hoseOf.intake, ho = hoseOf.return, vy = top + 8.5;
           box(13, 2.2, 4, x, top + 7.4, z, BODY);
-          for (const [dx, h] of [[-4.5, hi], [4.5, ho]]) S.geo(new THREE.CylinderGeometry(rOf(h.od) + 0.25, rOf(h.od) + 0.25, 2.6, 12), cylM(x + dx, vy + 0.3, z), CAPC);
+          for (const [dx, h] of [[-4.5, hi], [4.5, ho]]) S.geo(new THREE.CylinderGeometry(rOf(h.od) + 0.25, rOf(h.od) + 0.25, 2.6, 32), cylM(x + dx, vy + 0.3, z), CAPC);
           overflow(f.x, f.z, E.prefilter, hi);
           ret(f.rx, f.rz, ho);
           under(f.x, f.z, V(x - 4.5, vy + 1.6, z), hi);
@@ -653,8 +655,8 @@ export class Plumbing {
           }
           S.tube(pts.reverse(), r, PIPE, 10, vq(ht.v), 2, { run: false, ri: ht.id / 20, air: 0.03 });
           const s0 = pts[0];
-          S.geo(new THREE.CylinderGeometry(2.1, 2.1, 2.6, 14, 1, true), cylM(s0.x, yt - 0.9, s0.z), GRILL);
-          if (E.prefilter) S.geo(new THREE.CylinderGeometry(2.8, 2.8, 5, 14), cylM(s0.x, yt + 0.4, s0.z), FOAM.clone().lerp(DIRT, (st.mech ?? 0) * 0.7));
+          S.geo(new THREE.CylinderGeometry(2.1, 2.1, 2.6, 32, 1, true), cylM(s0.x, yt - 0.9, s0.z), GRILL);
+          if (E.prefilter) S.geo(new THREE.CylinderGeometry(2.8, 2.8, 5, 32), cylM(s0.x, yt + 0.4, s0.z), FOAM.clone().lerp(DIRT, (st.mech ?? 0) * 0.7));
           W.water.hydro.ports.intake = { x: s0.x, y: yt, z: s0.z, r: E.prefilter ? 2.8 : 2.2 };
           W.water.hydro.ports.ret = { x: best.Q.x, y: level, z: best.Q.z, dx: -best.n.x, dz: -best.n.z, D: 1.6 };
         }
@@ -687,10 +689,10 @@ export class Plumbing {
       for (const sx of [1, -1]) {
         const x = sx * (hw - 3.2), z = back(x, ph + 4) + 3.2, g = T.heightAt(x, z);
         if (pool(x, z) || g < ph + 1) continue;
-        S.geo(new THREE.CylinderGeometry(2.1, 2.1, g + 1.6, 16, 1, true), cylM(x, (g + 1.6) / 2, z), PVC);
-        S.geo(new THREE.CylinderGeometry(2.25, 2.25, 0.5, 16, 1, true), cylM(x, g + 1.7, z), CAPC);
+        S.geo(new THREE.CylinderGeometry(2.1, 2.1, g + 1.6, 32, 1, true), cylM(x, (g + 1.6) / 2, z), PVC);
+        S.geo(new THREE.CylinderGeometry(2.25, 2.25, 0.5, 32, 1, true), cylM(x, g + 1.7, z), CAPC);
         S.geo(new THREE.RingGeometry(2.0, 2.25, 16), new THREE.Matrix4().compose(V(x, g + 1.95, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), V(1, 1, 1)), CAPC);
-        if (wl > 0.2 && wl < g + 1.4) S.geo(new THREE.CircleGeometry(2.05, 16), new THREE.Matrix4().compose(V(x, wl, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), V(1, 1, 1)), WATER);
+        if (wl > 0.2 && wl < g + 1.4) S.geo(new THREE.CircleGeometry(2.05, 32), new THREE.Matrix4().compose(V(x, wl, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)), V(1, 1, 1)), WATER);
         for (let k = 0; k < 12; k++) {
           const a = (k / 12) * Math.PI * 2;
           S.geo(new THREE.BoxGeometry(0.22, Math.max(0.5, ph - 1), 0.14), new THREE.Matrix4().compose(V(x + Math.cos(a) * 2.13, (ph - 1) / 2 + 0.3, z + Math.sin(a) * 2.13), new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), -a), V(1, 1, 1)), SLOT);
@@ -699,8 +701,8 @@ export class Plumbing {
           // The bed filter's pump: a submersible on the plenum floor in the tower (it draws through the slots), its riser up the tower and
           // over the land to a spout over the nearest water of the pool, jetting into it.
           const h = hoseOf.riser;
-          S.geo(new THREE.CylinderGeometry(1.5, 1.6, 4.4, 14), cylM(x, 2.4, z), BODY);
-          S.geo(new THREE.CylinderGeometry(1.75, 1.75, 0.8, 14), cylM(x, 0.5, z), CAPC);                // its strainer plate
+          S.geo(new THREE.CylinderGeometry(1.5, 1.6, 4.4, 32), cylM(x, 2.4, z), BODY);
+          S.geo(new THREE.CylinderGeometry(1.75, 1.75, 0.8, 32), cylM(x, 0.5, z), CAPC);                // its strainer plate
           let to = null;
           for (let r = 4; r <= 70 && !to; r += 3) for (let a = 0; a < 18 && !to; a++) {
             const ax = x + Math.cos(a * Math.PI / 9) * r, az = z + Math.sin(a * Math.PI / 9) * r;
@@ -716,7 +718,7 @@ export class Plumbing {
             pts.push(V(end.x, sy, end.z));
             S.tube(new THREE.CatmullRomCurve3(pts, false, 'centripetal').getSpacedPoints(64), rOf(h.od), FHOSE, 10, vq(h.v), 2, { ri: h.id / 20 });
             // The spout the hose ends in, over the water: an outlet, so it stays in every view (the hose to it is the run).
-            S.geo(new THREE.CylinderGeometry(rOf(h.od) * 0.75, rOf(h.od) + 0.1, 1.6, 10), new THREE.Matrix4().compose(V(end.x, sy, end.z).addScaledVector(dir.clone().setY(-0.6).normalize(), -0.6), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir.clone().setY(-0.6).normalize()), V(1, 1, 1)), CAPC);
+            S.geo(new THREE.CylinderGeometry(rOf(h.od) * 0.75, rOf(h.od) + 0.1, 1.6, 32), new THREE.Matrix4().compose(V(end.x, sy, end.z).addScaledVector(dir.clone().setY(-0.6).normalize(), -0.6), new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), dir.clone().setY(-0.6).normalize()), V(1, 1, 1)), CAPC);
             jet(V(end.x, sy, end.z), dir.clone().setY(-0.6), rOf(h.od) * 0.7, h.v / 0.49);
             W.water.hydro.ports.ret = { x: end.x, y: sy, z: end.z, dx: dir.x, dz: dir.z, D: 0.07 * h.id };
           }

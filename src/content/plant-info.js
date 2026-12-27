@@ -55,6 +55,20 @@ export const PLANT_INFO = {
     care: ['Hides a plain background quickly: keep it trimmed so it does not smother other plants.'],
     lesson: 'composition',
   },
+  marcgravia: {
+    sci: 'Marcgravia', region: 'Rainforests of Central and South America, the Caribbean',
+    role: 'Living background: shingles the wall',
+    facts: ['Young shoots climb with their leaves pressed flat to the bark. High in the light the plant changes: the adult branches stand free and carry stalked leaves of another shape.', 'The flowers of one Cuban species, Marcgravia evenia, have a dish-shaped leaf above them that echoes a bat\'s calls and helps bats find the nectar.'],
+    care: ['Press a cutting to a damp background. It clings only where the wall never dries out.'],
+    lesson: 'composition',
+  },
+  ivy: {
+    sci: 'Hedera helix', region: 'Europe and western Asia',
+    role: 'Living background for cool tanks',
+    facts: ['Ivy clings with short rootlets on its stem and takes no food from the tree it climbs.', 'It flowers in autumn, when hardly anything else does, and feeds late insects.'],
+    care: ['Grows in shade and cool air. Trim it before it covers smaller plants.', 'The leaves and berries are poisonous to people and pets that eat them.'],
+    lesson: 'composition',
+  },
   cattail: {
     sci: 'Typha', region: 'Wetlands worldwide',
     role: 'Waterline plant; filters water',

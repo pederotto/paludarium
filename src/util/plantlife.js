@@ -40,7 +40,7 @@ export const LIFE = {
   rotala: { ...POND, kind: 'shoot', leaf: 100 }, javamoss: { ...POND, kind: 'still' }, fissidens: { ...POND, kind: 'still' },
   lily: PAD, frogbit: { ...PAD, leaf: 24, open: 3, old: 6 }, limnobium: { ...PAD, leaf: 28, open: 3, old: 6 }, lotus: { ...PAD, kind: 'still' }, lilyscan: { ...PAD, kind: 'still' },
   heliconia: { ...HERB, leaf: 300, open: 36, old: 45, kind: 'shoot', sag: 0.5 }, forestginger: { ...HERB, leaf: 330, open: 42, old: 50, kind: 'shoot', sag: 0.5 },
-  monstera: { ...HERB, leaf: 600, open: 30, old: 30, lift: 0.5 }, pothos: { ...HERB, leaf: 400, lift: 0 }, begonia: SCAN, columnea: SCAN, sinningia: { ...HERB, leaf: 120, lift: 0.4 },
+  monstera: { ...HERB, leaf: 600, open: 30, old: 30, lift: 0.5 }, pothos: { ...HERB, leaf: 400, lift: 0 }, marcgravia: { ...HERB, leaf: 700, open: 30, lift: 0, fresh: [2.4, 0.95, 0.8] }, ivy: { ...HERB, leaf: 900, open: 24, old: 30, lift: 0 }, begonia: SCAN, columnea: SCAN, sinningia: { ...HERB, leaf: 120, lift: 0.4 },
   hosta: SCAN, trillium: SCAN, hibiscus: { ...HERB, leaf: 200 }, parrotheliconia: SCAN, bilberry: { ...HERB, leaf: 150, sag: 0.4 }, weed: { ...HERB, leaf: 90, open: 10, old: 12, sag: 0.3 },
   masdevallia: ORCHID, dracula: ORCHID, pleurothallis: ORCHID, lepanthes: ORCHID, cuthbertsonii: ORCHID,
 };

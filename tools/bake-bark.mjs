@@ -95,7 +95,7 @@ for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
 await sharp(rgba, { raw: { width: N, height: N, channels: 4 } }).webp({ quality: 86, alphaQuality: 90 }).toFile(new URL('bark_furrowed.webp', OUT).pathname);
 await sharp(nrm, { raw: { width: N, height: N, channels: 3 } }).webp({ quality: 90 }).toFile(new URL('bark_furrowed_normal.webp', OUT).pathname);
 console.log('wrote bark_furrowed.webp and bark_furrowed_normal.webp', N + 'px');
-await bakeRoots();
+// (The root scan left the game on 27 Dec 2026, src/sim/rootwood.js grows root wood instead; its bake is run by name only: `roots`.)
 
 // --- The root ball's bark ---------------------------------------------------------------------------------------------------
 // The scanned root ball (public/assets/models/root_cluster_01.glb: an open sheet of soil, a bank face, with the roots on it as
@@ -115,7 +115,7 @@ async function bakeRoots() {
   THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree;
   await MeshoptDecoder.ready;
   const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
-  const doc = await io.read(new URL('../public/assets/models/root_cluster_01.glb', import.meta.url).pathname);
+  const doc = await io.read(new URL('../art-src/retired/root_cluster_01.glb', import.meta.url).pathname);
   const prim = doc.getRoot().listMeshes()[0].listPrimitives()[0];
   const PA = prim.getAttribute('POSITION'), NA = prim.getAttribute('NORMAL'), n = PA.getCount(), e = [];
   const pos = new Float64Array(n * 3), nrm = new Float64Array(n * 3);
@@ -235,7 +235,7 @@ async function bakeRoots() {
   }
   if (big > 32767) throw new Error('bark coordinates out of range: ' + (big * STEP).toFixed(1) + ' tiles');
   const fs = await import('node:fs');
-  fs.writeFileSync(new URL('root_cluster_01_bark.bin', OUT), buf);
+  fs.writeFileSync(new URL('../art-src/retired/root_cluster_01_bark.bin', import.meta.url), buf);
   console.log(`wrote root_cluster_01_bark.bin: ${strands} strands, ${mask.reduce((a, b) => a + b, 0)} of ${m} vertices, ${tri.length / 3} triangles with bark, ${(buf.length / 1024).toFixed(0)} KB`);
 }
 

@@ -40,7 +40,7 @@ def crimson():                                       # lobed, wavy strap: 9 roun
     return pack(9, 0.9, 0.06, pinnate(9, 0.8, 5), 0.02, alpha=soft(edge - au, 0.05), pk=0.03, pale=0.8, vpale=0.16, seed=11, amt=0.3, edge=(1.5, 0.9, 1.25), e=0.7)
 def sword():                                         # veins that follow the margin, with cross veins
     arc = np.abs(((au * 3.5) % 1.0) - 0.5) * 2; cross = pinnate(26, 1.2, 14) * 0.5
-    return pack(7, 1.1, 0.06, np.maximum(np.power(1 - arc, 5), cross), 0.012, pk=0.012, seed=13, amt=0.18, edge=(1.2, 1.0, 0.7), e=0.4, speck=0.12)
+    return pack(7, 1.1, 0.06, np.maximum(np.power(1 - arc, 5), cross), 0.012, pk=0.012, seed=13, amt=0.18, edge=(1.2, 1.0, 0.7), e=0.4, speck=0.12, vpale=0.05, pale=0.25)
 def javafern(): return pack(7, 0.75, 0.07, pinnate(12, 1.1, 5), 0.018, pk=0.05, seed=17, amt=0.22, vpale=0.12, speck=0.3, edge=(1.3, 0.95, 0.6), e=0.5)
 def anubias(): return pack(4, 1.05, 0.05, pinnate(15, 1.9, 4), 0.012, seed=19, amt=0.14, pk=0.008, edge=(1.2, 1.12, 0.8), e=0.4)
 def small(): return pack(1.1, 0.5, 0.07, pinnate(6, 0.9, 5), 0.006, seed=23, amt=0.2, vpale=0.1, edge=(1.35, 0.95, 0.65), e=0.45, speck=0.15)
@@ -48,6 +48,14 @@ def fig():                                           # creeping fig: a small hea
     x = t * 1.02; lob = np.where(u > 0, 1.0, 0.88)
     edge = np.where(x < 0.24, np.power(np.clip(x / 0.24, 0, 1), 0.42), np.power(np.clip(np.cos(np.pi / 2 * (x - 0.24) / 0.78), 0, 1), 0.72)) * 0.95 * lob
     return pack(1.0, 0.45, 0.06, pinnate(5, 0.9, 6), 0.008, alpha=soft(edge - au, 0.07), seed=31, amt=0.26, vpale=0.07, pale=0.3, pk=0.006, edge=(1.4, 1.0, 0.7), e=0.4)
+def shingle():                                       # Marcgravia: a round, blunt leaf with a heart-shaped foot, pale netted veins on dark satin, the margin coppery
+    y = (t - 0.5) / 0.5; edge = np.power(np.clip(1 - np.power(np.abs(y), 2.4), 0, 1), 0.5) * (1 - 0.06 * sst(0.7, 1, t)); edge = np.where(t < 0.12, edge * sst(-0.02, 0.09, t + 0.05 * (au > 0.25)), edge)
+    return pack(1.5, 0.7, 0.05, np.maximum(pinnate(6, 1.3, 7), pinnate(19, -2.2, 12) * 0.3), 0.01, alpha=soft(edge - au, 0.06), seed=37, amt=0.24, vpale=0.1, pale=0.3, pk=0.01, edge=(1.9, 0.9, 0.6), e=0.75)
+def ivy():                                           # Hedera helix: five lobes, the pale veins running out to each lobe's tip
+    x, y = u * 0.5, t - 0.2; r = np.hypot(x, y); a = np.abs(np.arctan2(x, y)); ang, ln = np.radians([0, 52, 112]), [0.78, 0.6, 0.4]
+    lobes = [l * np.exp(-1.25 * np.power(np.abs(a - b), 1.15)) for b, l in zip(ang, ln)]; R = np.maximum(np.maximum.reduce(lobes), 0.24 * sst(np.pi, 2.2, a))        # (pointed lobes, shallow bays between)
+    veins = np.maximum.reduce([np.exp(-((r * np.sin(np.clip(np.abs(a - b), 0, np.pi / 2)) / 0.011) ** 2)) * (r < l * 0.92) for b, l in zip(ang, ln)])
+    return pack(2.2, 1.1, 0.012, np.maximum(veins, 0.35 * np.power(np.clip(np.cos((r * 46) - a * 7), 0, 1), 9)), 0.012, alpha=soft(R - r, 0.02), seed=41, amt=0.22, vpale=0.2, pale=0.12, pk=0.012, edge=(1.2, 0.95, 0.75), e=0.3)
 def monstera():                                      # oval windows either side of the midrib, one between each pair of side veins
     n = 7; ph = t * n - np.power(au, 1.25) * 1.0; f = (ph % 1.0) - 0.5; row = np.floor(ph)
     size = 0.8 + 0.35 * np.sin(row * 2.4 + np.sign(u) * 1.3); on = sst(0.1, 0.18, t) * sst(0.86, 0.74, t)
@@ -69,7 +77,7 @@ def lady():                                          # SeedThree's fern frond (M
     lum = np.maximum(c @ np.array([0.3, 0.6, 0.1]), 0.02); m = lum[on].mean(); q = c / lum[..., None]; q = q / q[on].mean(0)
     leaf = np.stack([0.5 * np.power(np.clip(lum / m, 0.3, 1.8), 0.85), 0.16 * np.exp(-((au / 0.02) ** 2)), 0.85 * np.ones_like(u), np.clip((a - 0.15) / 0.6, 0, 1)], -1)
     return leaf, relief_of(0.03 * blur(a, 2.5), 10, 1.6, 0.5 * np.ones_like(u)), np.clip(0.5 * np.clip(q, 0.6, 1.6), 0, 1)
-BUILD = dict(lady=lady, ginger=ginger, pinna=pinna, lace=lace, crimson=crimson, sword=sword, javafern=javafern, anubias=anubias, small=small, fig=fig, monstera=monstera)
+BUILD = dict(lady=lady, ginger=ginger, pinna=pinna, lace=lace, crimson=crimson, sword=sword, javafern=javafern, anubias=anubias, small=small, fig=fig, shingle=shingle, ivy=ivy, monstera=monstera)
 if __name__ == '__main__':
     for pid in (sys.argv[1:] or list(BUILD)):
         leaf, rel, tn = BUILD[pid]()

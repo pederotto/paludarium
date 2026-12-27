@@ -525,7 +525,7 @@ export async function goHome() {
   S.tankTitle.value = null;
   g.rig.freeZone(); g.setRoom(true);
   await g.loadTank('standard', { layout: 'starter', needs: { pieces: [], plants: [] } });
-  g.rig.startOrbit(0.04);
+  g.rig.startOrbit(0.04, 0.12);
   g.rig.view('hero', false);
   S.screen.value = 'title';
 }

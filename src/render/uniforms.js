@@ -18,6 +18,7 @@ export const U = {
   algaeColor: uniform(new THREE.Color(0.18, 0.3, 0.08)),
   condense: uniform(0),         // 0 … 1, dew on the glass (dew point above the glass temperature)
   mold: uniform(0),             // 0 … 1, white mould on wood and stone in stale, wet air
+  damp: uniform(0.7),           // 0 dry … 1 dripping: how wet the air keeps bare rock (its humidity)
   rockMoss: uniform(1),         // 0 bare … 1 mossy: how far moss has grown over the hardscape
   surfaceDetail: uniform(1),    // 0 on the Low preset: rock skips its relief, cracks and grain (engine/gfx.js build; a branch, no new shader)
   backdrop: uniform(0),         // 0 the painted relief … 1 black expanding foam dusted with coir (Env.backdrop)

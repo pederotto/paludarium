@@ -121,7 +121,7 @@ export const FOLIAGE = {
     material: { amp: 0.3, speed: 0.8, rough: 0.85, wax: [0.45, 0.85, 0.3], ...plantMaps('pinna'), leafPale: [0.45, 0.62, 0.25], leafBack: [1.1, 1.05, 0.85] },
   },
   crimsonfern: {
-    name: 'Crimson moon fern', habitat: 'land|wall', humidity: [65, 100], light: 0.45, size: 12, room: 0.55,
+    name: 'Crimson moon fern', habitat: 'land|wall', humidity: [65, 100], light: 0.45, size: 7.5, room: 0.55,
     note: 'A dense rosette of lobed, wavy magenta straps, dark purple at the heart. Bright, humid, and no standing water in the heart of it.',
     build() {
       const b = new Builder(), r = rng(227), N = 40;
@@ -129,9 +129,9 @@ export const FOLIAGE = {
       for (let k = 0; k < N; k++) {
         const age = k / (N - 1), a = k * GOLDEN + r() * 0.2, el = 1.42 - Math.pow(age, 0.85) * 1.25 + (r() - 0.5) * 0.15, g = 0.85 + r() * 0.3;
         shapedLeaf(b, { base: polar(a, 0.5 + (1 - age) * 0.8, 0.3), dir: polar(a, Math.sin(el), Math.cos(el)), len: (6.5 + 3.2 * Math.sin(Math.PI * (0.35 + 0.5 * age))) * (0.9 + r() * 0.2), width: 2.5 + r() * 0.45, droop: 0.02 + age * 0.3 + r() * 0.12, outline: strap,
-          color: C(0x3a1038, g), tip: C(0xc0186f, g), rib: 0xd77aa8, n: 9, across: 4, cup: 0.05, keel: 0.16, wave: [0.24, 4, r() * 6], twist: (r() - 0.5) * 0.3 });
+          color: C(0x3a1038, g), tip: C(0x9a1f58, g), rib: 0xb8628a, n: 9, across: 4, cup: 0.05, keel: 0.16, wave: [0.24, 4, r() * 6], twist: (r() - 0.5) * 0.3 });
       }
-      return b.build();
+      return b.size(0.6).build();
     },
     material: { amp: 0.15, speed: 0.6, rough: 0.75, wax: WAX, ...plantMaps('crimson'), leafPale: [0.85, 0.28, 0.5], leafBack: [0.8, 0.75, 0.95] },
   },
@@ -195,6 +195,34 @@ export const FOLIAGE = {
       return b.build();
     },
     material: { amp: 0.06, speed: 0.7, rough: 0.75, wax: [0.42, 0.85, 0.3], ...plantMaps('fig'), leafPale: [0.5, 0.65, 0.32], leafBack: [1.1, 1.1, 0.95] },
+  },
+  // Climbers for the walls of the American and the European sets (26 Dec 2026: in photographs of real tanks small leaves clothe most of the
+  // background; only the Asian ones had such a plant). Leaves 1.5 to 3 cm across, laid flat on the wall.
+  marcgravia: {
+    name: 'Shingle vine', habitat: 'wall|land', humidity: [65, 100], light: 0.25, size: 9, wallTilt: 0.05,
+    note: 'Marcgravia: round leaves pressed flat to bark and rock, one over the next like roof shingles. New ones are copper red.',
+    build() {
+      const b = new Builder(), r = rng(19);
+      for (let k = 0; k < 7; k++) {
+        const len = 6 + r() * 4.5, g = 0.85 + r() * 0.3;
+        runner(b, { az: k * GOLDEN + r() * 0.5, len, lift: 0.05, hug: true, alt: true, pairs: Math.round(len * 1.25), leaf: 1.5 + r() * 0.4, width: 0.95, n: 2, tilt: 0.28, outline: () => 0.5, color: C(0x1f4a24, g), tip: C(0x37692c, g), stem: 0x5a3a22, r });
+      }
+      return b.build();
+    },
+    material: { amp: 0.04, speed: 0.6, rough: 0.8, wax: [0.46, 0.85, 0.25], ...plantMaps('shingle'), leafPale: [0.42, 0.6, 0.3], leafBack: [1.5, 0.9, 0.8] },
+  },
+  ivy: {
+    name: 'Ivy', habitat: 'wall|land', humidity: [45, 100], light: 0.25, size: 9, wallTilt: 0.1,
+    note: 'Hedera helix: the evergreen climber of European woods, five-lobed leaves with pale veins on stems that cling with rootlets.',
+    build() {
+      const b = new Builder(), r = rng(29);
+      for (let k = 0; k < 8; k++) {
+        const len = 6 + r() * 5, g = 0.85 + r() * 0.3;
+        runner(b, { az: k * GOLDEN + r() * 0.5, len, lift: 0.08, hug: true, alt: true, pairs: Math.round(len * 0.95), leaf: 2.1 + r() * 0.7, width: 1.05, n: 3, tilt: 0.45, outline: () => 0.5, color: C(0x173a1a, g), tip: C(0x2a5526, g), stem: 0x4a3a28, r });
+      }
+      return b.build();
+    },
+    material: { amp: 0.07, speed: 0.7, rough: 0.8, wax: [0.44, 0.85, 0.25], ...plantMaps('ivy'), leafPale: [0.5, 0.62, 0.42], leafBack: [1.3, 1.3, 1.1] },
   },
   bilberry: {
     name: 'Bilberry shrub', habitat: 'land', humidity: [45, 100], light: 0.45, size: 9,
@@ -518,15 +546,15 @@ export function tuft(b, { n, r, spread, len, width, lean, droop, color, tip, dry
 }
 
 // A creeping stem over the ground (or, on a wall, over the wall: +Y is the surface's normal) with leaves in pairs that turn their faces up.
-export function runner(b, { az, len, lift, hug = false, pairs, leaf, width, outline, color, tip, stem, alt = false, n = 3, r }) {
+export function runner(b, { az, len, lift, hug = false, pairs, leaf, width, outline, color, tip, stem, alt = false, n = 3, tilt = 0, r }) {
   const N = 7, pts = []; let a = az, p = polar(az, 0.08, 0.15);
   for (let i = 0; i <= N; i++) { pts.push(p.clone()); a += (r() - 0.5) * 0.6; const t = i / N; p = p.clone().add(polar(a, 0, len / N)); p.y = hug ? 0.22 + r() * 0.16 : 0.1 + lift * len * 0.32 * Math.sin(Math.PI * (0.08 + 0.85 * t)) + 0.05 * r(); }
   tube(b, pts, pts.map((_, i) => 0.05 * (1 - 0.6 * i / N)), { sides: 3, color: stem, sway: (t) => t * 0.4 });
   for (let k = 0; k < pairs; k++) {
     const f = (k + 0.6) / pairs, x = f * N, i = Math.min(N - 1, Math.floor(x)), q = pts[i].clone().lerp(pts[i + 1], x - i), T = pts[i + 1].clone().sub(pts[i]).normalize(), S = new THREE.Vector3().crossVectors(V(0, 1, 0), T).normalize();
     for (const s of alt ? [k % 2 ? -1 : 1] : [-1, 1]) {
-      const g = 0.85 + r() * 0.3, l = leaf * (1 - 0.45 * f) * (0.85 + r() * 0.3);
-      b.organ(q); shapedLeaf(b, { base: q.clone().add(V(0, 0.03 + r() * 0.08, 0)), dir: S.clone().multiplyScalar(s).addScaledVector(T, alt ? r() * 1.5 - 0.15 : 0.35 + r() * 0.3).add(V(0, hug ? 0.12 + r() * 0.15 : 0.3 + r() * 0.3, 0)), len: l, width: l * width, droop: 0.12, outline, color: C(color, g), tip: C(tip, g), n, across: 2, cup: 0.1, keel: 0.1, sway: (v) => f * 0.4 + v * 0.4 });
+      const g = (tilt ? 0.6 : 0.85) + r() * (tilt ? 0.7 : 0.3), l = leaf * (1 - 0.45 * f) * (0.85 + r() * 0.3);
+      b.organ(q); shapedLeaf(b, { base: q.clone().add(V(0, 0.03 + r() * 0.08, 0)), dir: S.clone().multiplyScalar(s).addScaledVector(T, alt ? r() * 1.5 - 0.15 : 0.35 + r() * 0.3).add(V(0, hug ? 0.12 + r() * 0.15 + tilt * (0.3 + r()) : 0.3 + r() * 0.3, 0)), len: l, width: l * width, droop: 0.12, outline, color: C(color, tilt ? g * 0.6 : g), tip: C(tip, g), n, across: 2, cup: 0.1, keel: 0.1, sway: (v) => f * 0.4 + v * 0.4 });
     }
   }
   b.organ(null);

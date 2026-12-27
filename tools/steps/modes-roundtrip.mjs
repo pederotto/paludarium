@@ -1,8 +1,9 @@
 // Career in Explorer, mode switch in Settings, save, reload with the other mode remembered, Continue: the save's mode wins.
 export default async (page, shot, name) => {
   const st = () => page.evaluate(() => { const W = window.game.world, d = window.__director; return { realism: W.realism?.mode, ero: W.water.erosion.scale, slump: W.water.erosion.slump, career: d.career?.mode, comm: d.commissions?.active?.length ?? d.commissions?.list?.length ?? null, evRate: d.events.rate, topUp: W.water.hydro.topUp, html: document.documentElement.className.includes('mode-' + W.realism?.mode) }; });
-  await page.waitForSelector('.modecard', { timeout: 90000 });
-  await page.locator('.modecard', { hasText: 'Explorer' }).click({ force: true });
+  await page.waitForSelector('.realism button', { timeout: 90000 });
+  await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('gone'), null, { timeout: 90000 });
+  await page.locator('.realism button', { hasText: 'Explorer' }).click({ force: true });
   await page.getByRole('button', { name: /New career/ }).click({ force: true });
   await page.waitForFunction(() => document.querySelector('.rail'), null, { timeout: 90000 });
   await page.waitForTimeout(2500);
@@ -19,7 +20,8 @@ export default async (page, shot, name) => {
   await page.keyboard.press('Escape');
   await page.evaluate(async () => { await window.__director.save(); localStorage.setItem('paludarium.mode', 'explorer'); });
   await page.reload();
-  await page.waitForSelector('.modecard', { timeout: 90000 });
+  await page.waitForSelector('.realism button', { timeout: 90000 });
+  await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('gone'), null, { timeout: 90000 });
   await page.waitForTimeout(1500);
   await shot('m3-title-continue');
   await page.getByRole('button', { name: /Continue/ }).click({ force: true });
@@ -29,7 +31,8 @@ export default async (page, shot, name) => {
   // and the other way round
   await page.evaluate(async () => { window.__setMode('explorer', { quiet: true }); await window.__director.save(); localStorage.setItem('paludarium.mode', 'naturalist'); });
   await page.reload();
-  await page.waitForSelector('.modecard', { timeout: 90000 });
+  await page.waitForSelector('.realism button', { timeout: 90000 });
+  await page.waitForFunction(() => document.getElementById('loading')?.classList.contains('gone'), null, { timeout: 90000 });
   await page.waitForTimeout(1500);
   await page.getByRole('button', { name: /Continue/ }).click({ force: true });
   await page.waitForFunction(() => document.querySelector('.rail'), null, { timeout: 90000 });

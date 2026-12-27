@@ -68,7 +68,7 @@ const list = [
     id: 'first-jar', tier: 1, level: 1, giver: 'Mira', title: 'The Moss Jar',
     brief: 'Welcome to the studio. Everyone starts with a jar. A sealed jar is a tiny planet: water rises from the soil, fogs the glass, and rains back down. Give it soil, plants, moss and a cleanup crew and it will look after itself.',
     teaches: ['water-cycle', 'bioactive'],
-    goals: [plants(4), moss(5), animals('springtail', 15), humid(78, 100, 2)],
+    goals: [plants(4), moss(12), animals('springtail', 15), humid(78, 100, 2)],
     reward: { funds: 80, rep: 60 }, next: ['cleaning-crew', 'damp-not-drowned'],
   },
   {
@@ -214,7 +214,7 @@ list.push(
     brief: 'One more step. The jury wants nothing wrong: a grade S, a tank older than 60 days, and not a single loss for a month.',
     teaches: ['composition', 'conservation'],
     goals: [goal('grade-s', 'Earn an S from the Curator', (m, s) => (s.bestGrade ?? 0) >= 5), goal('age60', 'Keep the tank going for 60 days', (m) => m.tankDays >= 60, { progressText: (m) => `${Math.floor(m.tankDays)} d` }), goal('nolosses', 'A month without a loss', (m) => m.daysSinceDeath >= 30)],
-    reward: suggestedReward(9, 4), next: [],
+    reward: suggestedReward(9, 4), next: ['opening-night'],
   },
   {
     id: 'grand-exhibit', tier: 5, level: 9, giver: 'The Museum', title: 'The Grand Exhibit',
@@ -222,7 +222,16 @@ list.push(
     teaches: ['composition', 'carrying-capacity'],
     goals: [tankAtLeast(400), goal('species10', 'Keep 10 species', (m) => m.animals.species >= 10, { progress: (m) => pct(m.animals.species, 10), progressText: (m) => `${m.animals.species}/10` }),
       goal('zones5', 'Land, open water, a stream, a planted wall and a canopy', (m) => (m.zones ?? 0) >= 5, { progressText: (m) => `${m.zones ?? 0}/5` }), withinStock(), gradeAt(3, 'B', 3)],
-    reward: suggestedReward(9, 3.5), next: [],
+    reward: suggestedReward(9, 3.5), next: ['opening-night'],
+  },
+  // The end of the career's story: both Museum pieces behind you, one last tank that is only yours. The game goes on after it.
+  {
+    id: 'opening-night', tier: 5, level: 10, giver: 'Mira', title: 'Opening Night', after: 'all', finale: true,
+    brief: 'The hall is finished and they have kept the middle of it empty. No theme this time, no list of species. "Bring the tank you would keep if nobody was looking," the Museum wrote. I still have the jar you started with. Come and show me what grew out of it.',
+    teaches: ['composition', 'conservation'],
+    goals: [gradeAt(4, 'A', 5), goal('all-well-5', 'Every animal healthy for 5 days', (m) => m.animals.total >= 1 && m.animals.healthy === m.animals.total, { hold: 5, progressText: (m) => `${m.animals.healthy}/${m.animals.total}` }),
+      goal('born-here', 'One animal born in your care', (m, s) => (s.births ?? 0) + (s.metamorphs ?? 0) + (m.births ?? 0) + (m.metamorphs ?? 0) >= 1)],
+    reward: suggestedReward(10, 5), next: [],
   },
 );
 

@@ -16,7 +16,7 @@ import { SPECIES } from '../sim/animals.js';
 import { sizeFactors } from '../sim/tank.js';
 import { FIRST_COMMISSION } from '../content/commissions.js';
 import { TUTORIAL } from '../content/tutorial.js';
-import { S, toast, closeModal } from '../ui/store.js';
+import { S, toast, closeModal, openModal } from '../ui/store.js';
 import { ctx } from './ctx.js';
 import { Saves, Meta } from './saves.js';
 import { TANKS } from '../content/tanks.js';
@@ -60,7 +60,7 @@ export class Director {
     this.events = new EventDirector((Math.random() * 1e6) | 0);
     this.commissions.onGoal = (c, goal) => toast(`${c.title}: ${goal.text}`, 'good');
     this.commissions.onReady = (c) => toast(`Commission ready to claim: ${c.title}`, 'gold', 5000);
-    this.commissions.onComplete = (c) => toast(`${c.title} complete: +¤${c.reward.funds}, +${c.reward.rep} reputation`, 'gold', 5000);
+    this.commissions.onComplete = (c) => { toast(`${c.title} complete: +¤${c.reward.funds}, +${c.reward.rep} reputation`, 'gold', 5000); if (c.finale) { closeModal(); setTimeout(() => openModal('finale'), 1200); } };
     career.onLevelUp = (lv, name, unlocks, bonus) => toast(`Promoted: ${name}! Bonus ¤${bonus}. ${unlocks.length ? `Unlocked: ${unlocks.slice(0, 4).map((u) => u.name).join(', ')}${unlocks.length > 4 ? '…' : ''}` : ''}`, 'gold', 7000);
     career.onAchievement = (a) => toast(`Achievement: ${a.name}`, 'gold', 5000);
     career.onSell = (a, price) => { g.world.animals.remove(a, 'sold'); toast(`Sold for ¤${price}.`, 'good'); S.selection.value = null; };
@@ -92,7 +92,8 @@ export class Director {
     S.tankTitle.value = null;
     const career = new Career({ mode: 'career' });
     this.attach(career);
-    await this.game.loadTank(START_TANK, { layout: 'empty', needs: NONE });
+    await this.game.loadTank(START_TANK, { layout: 'empty', needs: { pieces: ['boulder', 'roots'], plants: ['fern'] } });
+    this.game.world.firstJar();
     this.syncGear();
     this.commissions.accept(FIRST_COMMISSION, this.game.world);
     this.tutorial.step = 0; this.tutorial.finished = false;
@@ -104,6 +105,7 @@ export class Director {
   async startSandbox(kind = 'starter', tank = 'standard', preset = null) {
     const career = new Career({ mode: 'sandbox' });
     this.attach(career);
+    S.coach.value = null;                 // (a tutorial card of a career left behind)
     if (kind === 'preset' && preset) {
       const gen = await loadGenerator();
       if (!gen) throw new Error('The terrarium generator is not available yet.');
@@ -278,7 +280,7 @@ export class Director {
     S.tankTitle.value = null;
     g.rig.freeZone(); g.setRoom(true);
     await g.loadTank('standard', { layout: 'starter', showcase: true });
-    g.rig.startOrbit(0.04);
+    g.rig.startOrbit(0.04, 0.12);
     g.rig.view('hero', false);
     S.screen.value = 'title';
     ctx.meta = Meta.get();

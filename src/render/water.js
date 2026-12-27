@@ -10,7 +10,7 @@
 import * as THREE from 'three/webgpu';
 import {
   float, vec3, vec2, uv, time, mix, smoothstep, positionWorld, cameraPosition, pow, dot, normalize, clamp, abs, sin,
-  attribute, fract, length, max, min, Fn, reflect, screenUV, positionLocal, normalLocal,
+  attribute, fract, length, max, min, Fn, reflect, screenUV, positionLocal, normalLocal, step,
 } from 'three/tsl';
 import { noise3 } from './noise3.js';
 import { TANK, MINUTES_PER_SECOND } from '../sim/tank.js';
@@ -75,8 +75,12 @@ export class Water {
     // The water body seen through the front glass: its faces carry a little
     // of the water column's haze (the depth fog in shaders.js does the rest).
     const vm = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, side: THREE.FrontSide });
-    vm.colorNode = U.tint.mul(0.3).mul(U.daylight.mul(0.8).add(0.2));
-    vm.opacityNode = float(0.05);
+    // Where the surface meets the glass the water climbs it a millimetre or two and that lens gathers the lamp: the thin bright line by
+    // which one sees where the water ends (every photograph of a tank has it), with a dark one under it.
+    const sunk = U.waterLevel.sub(positionWorld.y).add(step(0.5, normalLocal.y).mul(9)), line = smoothstep(0.3, 0.04, sunk), shade = smoothstep(0.9, 0.2, sunk).mul(line.oneMinus());
+    const run = noise3(vec3(positionWorld.x.add(positionWorld.z).mul(0.22), time.mul(0.12), 3)).mul(1.1).add(0.55).clamp(0.12, 1);
+    vm.colorNode = mix(U.tint.mul(0.3), vec3(0.8, 0.9, 0.88).mul(run), line).mul(mix(float(1), float(0.2), shade)).mul(U.daylight.mul(0.85).add(0.15));
+    vm.opacityNode = max(float(0.05), max(line.mul(run).mul(0.7), shade.mul(0.35)));
     const vg = new THREE.BoxGeometry(TANK.w - 0.12, 1, TANK.d - 0.12);
     vg.translate(0, 0.5, 0);
     this.volume = new THREE.Mesh(vg, vm);
@@ -839,7 +843,6 @@ function makeFallMaterial() {
   const wob = noise3(vec3(ride.mul(0.9), u.x.mul(3.0), 4.4));
   const side = abs(u.x.mul(2).sub(1)).add(wob.mul(0.12).add(brk.mul(0.08)));
   const edge = smoothstep(1.0, 0.62, side);
-  const core = smoothstep(0.7, 0.0, side);
   const ends = smoothstep(0.1, 0.9, fade.add(wob.mul(0.35)));
   // Ropes: a pattern across the sheet, long along the fall (it rides the water too), whose gaps open as it breaks up.
   const rope = noise3(vec3(u.x.mul(8.0).add(wob.mul(0.5)), ride.mul(0.6), 6.1));
@@ -850,14 +853,17 @@ function makeFallMaterial() {
   const dn = noise3(vec3(u.x.mul(4.0), ride.mul(1.6), 9.3)).add(noise3(vec3(u.x.mul(9.0), ride.mul(3.4), 12.7)).mul(0.5));
   m.positionNode = positionLocal.add(normalLocal.mul(dn.mul(aer.mul(0.22).add(brk.mul(0.3)).add(0.03))));
   const froth = smoothstep(-0.05, 0.6, streak.add(fine.mul(0.3)));
-  const white = aer.mul(mix(float(0.3), float(1), froth)).mul(solid.mul(0.4).add(0.6));
-  const glass = float(1).sub(aer).mul(float(1).sub(white));
+  // (26 Dec 2026: a tank's fall is a film of clear water a millimetre thick: what is seen of it is the wet rock behind, bent, and the
+  // lamp caught on its ridges. It was a white curtain; now only the torn water low down carries some air.)
+  const white = aer.mul(mix(float(0.04), float(0.55), froth.mul(froth))).mul(solid.mul(0.4).add(0.6)).mul(brk.mul(0.6).add(0.4));
   const lit = U.daylight.mul(0.8).add(0.12);
-  const below = sceneBehind(screenUV.add(vec2(streak.mul(0.01), fine.mul(0.005)))).rgb;
-  const sheen = smoothstep(0.25, 0.65, streak).mul(glass).mul(0.22).mul(lit);
+  const below = sceneBehind(screenUV.add(vec2(streak.mul(0.014), fine.mul(0.006)))).rgb;
+  const ridge = smoothstep(0.32, 0.75, streak.add(fine.mul(0.35)));
+  const sheen = ridge.mul(ridge).mul(0.9).mul(lit).mul(fd.y.mul(0.5).add(0.5));
   const airyCol = mix(vec3(0.5, 0.64, 0.68), vec3(0.9, 0.93, 0.95), white).mul(lit);
-  m.colorNode = mix(below.mul(vec3(0.86, 0.95, 0.97)), airyCol, float(1).sub(glass)).add(sheen);
-  const airy = white.mul(0.7).add(core.mul(0.2)).add(0.14);
-  m.opacityNode = edge.mul(ends).mul(str).mul(solid).mul(mix(float(0.9), airy, aer));
+  // (the edge of a strand bends the view hardest: a dark outline)
+  const rim = smoothstep(0.45, 0.95, side);
+  m.colorNode = mix(below.mul(vec3(0.8, 0.9, 0.92)).mul(rim.mul(-0.35).add(1)).add(vec3(0.012, 0.016, 0.017).mul(lit)), airyCol, white).add(sheen);
+  m.opacityNode = edge.mul(ends).mul(str).mul(solid).mul(0.95);
   return m;
 }

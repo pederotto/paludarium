@@ -41,6 +41,7 @@ import { herpSpot, depthCap, depthOk, deepWithin } from './placement.js';
 import { HABITAT } from '../content/habitats.js';
 import { restStep, isNight, REST_LABEL, LARVA_REST, FISH_RESTS } from './swimrest.js';
 import { dielActivity, asleepBy, callMood, fishPace } from '../util/diel.js';
+import { headState, headStep, headAct, headPose, headOf, ACTS } from '../util/fishhead.js';
 import { escapeStart, escapeStep, startBend, latency, RECOVER, WARY, FOLLOW } from '../util/fishstart.js';
 import { SKINK, skinkMind, skinkThink, skinkRefugeOk } from './skink.js';
 import { freeWalledIn } from './walledin.js';
@@ -141,7 +142,7 @@ function coreR(q) {
   if (hab === 'floating' || hab === 'aquatic') return 0;
   return clamp((q.reach ?? 3) * (0.3 + 0.7 * q.grown) * 0.18, 0.5, 2.5);
 }
-const NO_CORE = new Set(['javamoss', 'pothos']);                                            // carpets and creepers: walked over
+const NO_CORE = new Set(['javamoss', 'pothos', 'marcgravia', 'ivy']);                                            // carpets and creepers: walked over
 const LIVE = new Set(['frog', 'toad', 'newt', 'axolotl', 'gecko', 'skink']);   // hunters that really stalk and strike
 const TAILED = new Set(['newt', 'axolotl', 'gecko', 'skink']);                  // a long tail behind the hind feet (footing stands them on their feet)
 // Where a four-legged body's feet are along it (cm, the mesh's rest pose): the lowest point of each leg of the rig, the mean of the
@@ -327,13 +328,13 @@ export const SPECIES = {
   },
   isopod: {
     name: 'Dwarf white isopods', group: 'Crustaceans', kind: 'crawlLand', size: 1.0, speed: 0.8,
-    temp: [18, 28], humidity: 60, hungerHours: 150, lifeDays: 300, eats: ['detritus'], cap: 90, breed: 0.1, adultDays: 12, crew: 1,
+    temp: [16, 28], humidity: 60, hungerHours: 150, lifeDays: 300, eats: ['detritus'], cap: 90, breed: 0.1, adultDays: 12, crew: 1,
     anim: { lift: 0.03, stride: 0.05 },
     body: () => BODIES.isopod?.() ?? withRig(isopodGeo()), note: 'Clean-up crew. Eat detritus on land.',
   },
   springtail: {
     name: 'Springtails', group: 'Insects', kind: 'crawlLand', hop: true, size: 1.4, speed: 0.9,
-    temp: [16, 28], humidity: 70, hungerHours: 100, lifeDays: 40, eats: ['detritus'], cap: 160, breed: 0.3, adultDays: 5, crew: 0.25,
+    temp: [10, 28], humidity: 70, hungerHours: 100, lifeDays: 40, eats: ['detritus'], cap: 160, breed: 0.3, adultDays: 5, crew: 0.25,
     body: () => BODIES.springtail?.() ?? withRig(springtailGeo()), note: 'Tiny cleaners and frog food. Like damp moss.',
   },
   fly: {
@@ -638,7 +639,7 @@ export const SPECIES = {
   tylomelania: {
     name: 'Matano rabbit snail', scale: 1, group: 'Molluscs', kind: 'crawlWater', size: 2.5, speed: 0.4,
     minL: 60, temp: [24, 30], hungerHours: 220, lifeDays: 1800, eats: ['detritus', 'biofilm', 'flake'], cap: 12, breed: 0.01, adultDays: 120,
-    ph: [7.5, 8.5], gh: [8, 15], flow: 0.3, flock: [2, 8],
+    ph: [7.5, 8.5], gh: [8, 15], flow: 0.4, flock: [2, 8],
     body: () => BODIES.tylomelania(), anim: { amp: 0, wave: 1 },
     note: 'A 5 to 7 cm snail of the Sulawesi lakes, a tall dark spire over an orange foot and two long feelers like rabbit ears. Hard, warm, alkaline water; it bears single live young, so a colony grows slowly. Eats biofilm and soft algae and leaves plants alone.',
   },
@@ -744,6 +745,7 @@ export function turnRigFinish(sp) {
 // What a swimmer's mesh is built with on top of its body's own finish (`len`: the mesh's length, cm): its backbone (sim/fishspine.js; a guppy's
 // tail fin starts where its strain's own model says) and fins that live (fishfins.js). And no varnish: skin under water has nearly the water's own refractive index, so the
 // glossy clear coat that is right on a wet frog in the air made every fish look like painted plastic; what a fish shows is its silver.
+const _headP = [0, 0, 0, 0], NO_HEAD = [0, 0, 0, 0];
 export function swimFinish(sp, id, len, finish = {}) {
   if (sp.kind !== 'swim') return {};
   return { spine: { id: id.split(':')[0], ...(id.startsWith('guppy') ? { own: true } : {}) }, coat: Math.min(finish.coat ?? 0, 0.06), coatRough: Math.max(finish.coatRough ?? 0, 0.35), rough: Math.max(finish.rough ?? 0, 0.34), ...(finish.finFlow ? { finFlow: { ...finish.finFlow, rows: true } } : sp.group === 'Fish' ? { finFlow: finFlowFor(len) } : {}) };
@@ -1948,7 +1950,7 @@ export class Animals {
       return;
     }
     a.stranded = false;
-    if (sp.group === 'Fish' && !ctl && this.fishEscape(a, sp, dt)) return;
+    if (sp.group === 'Fish' && !ctl) { this.fishHead(a, sp, dt); if (this.fishEscape(a, sp, dt)) return; }
     // A tadpole rests on the floor between swim bouts, wakes and flees from a threat, and still feeds (sim/swimrest.js).
     const env = this.world.env, RP = sp === SPECIES.larva ? LARVA_REST : FISH_RESTS[a.sp];   // N19: the larva ambushes from the floor; the bullhead too, the hillstream loach and the otocinclus cling and graze
     const Lb = this.fishLen(a, sp), wary = (a.wary ?? -1) > this.t, dim = env.bright();
@@ -2021,7 +2023,7 @@ export class Animals {
     if (a.nib) {
       a.nib.t -= dtS;
       if (a.nib.f.eaten) a.nib = null;
-      else if (a.nib.t <= 0) { a.nib.f.eaten = true; a.hunger = Math.max(0, a.hunger - FOOD_VALUE[a.nib.f.kind ?? 'flake']); a.ate = (a.ate ?? 0) + 1; a.nib = null; }
+      else if (a.nib.t <= 0) { a.nib.f.eaten = true; if (a.head) a.head.chews = 2 + Math.floor(a.phase) % 3; a.hunger = Math.max(0, a.hunger - FOOD_VALUE[a.nib.f.kind ?? 'flake']); a.ate = (a.ate ?? 0) + 1; a.nib = null; }
     } else if (a.hunger > 0.25 && this.food.length && !ctl) {
       let best = null, bd = 30;
       for (const f of this.food) {
@@ -2032,7 +2034,10 @@ export class Animals {
       }
       if (best) {
         a.dart = bd < 14;
-        desired.copy(best.pos).sub(a.pos).normalize().multiplyScalar(sp.speed * (a.dart ? 2.1 : 1.4));
+        desired.copy(best.pos).sub(a.pos).normalize();
+        // (near its food it brakes to turn: at full speed it could not turn tightly enough and circled the flake, 3 cm off, for as long as you watched)
+        const v = a.vel.length(), facing = v > 0.2 ? Math.max(0, a.vel.dot(desired) / v) : 1;
+        desired.multiplyScalar(sp.speed * (a.dart ? 2.1 : 1.4) * (bd < 6 ? 0.25 + 0.75 * facing * facing : 1));
         if (bd < 1.1) a.nib = { f: best, t: 0.35 + rand() * 0.3 };
       }
     }
@@ -2147,6 +2152,31 @@ export class Animals {
       a.outTo = this.occ.nearestFree(a.pos.x, a.pos.y, a.pos.z, (x, y, z) => Math.abs(x) < hx && Math.abs(z) < hz && y > T.heightAt(x, z) + 0.6 && y < this.waterTop(x, z) - 0.6, 5);
     }
     return a.outTo;
+  }
+
+  // Its mouth and gill covers (util/fishhead.js): it breathes harder after a sprint and in poor water, snaps at the food in front of it (the mouth is widest as the
+  // flake goes in), chews, yawns now and then (a yawn is catching), and a betta spreads its gill covers at another betta.
+  fishHead(a, sp, dt) {
+    const id = a.sp, dtS = dt / this.tf, h = a.head ??= headState(a.phase), L = this.fishLen(a, sp), E = this.world.env, esc = a.esc;
+    if (a.nib && !a.nib.f.eaten && !a.nib.bit && a.nib.t - dtS <= 0.32 * ACTS.bite.dur(L)) { a.nib.bit = true; headAct(h, 'bite', L); }
+    const rival = headOf(id).flare ? this.fishRival(a, L, dtS) : false;
+    const demand = Math.min(1, Math.max(a.fm?.F ?? 0, (5 - (E.oxygen ?? 7.5)) / 3, esc ? 1 : 0, a.dart ? 0.5 : 0));
+    if (headStep(h, id, { L, demand, flare: rival, still: !a.nib && !a.dart, shut: !!esc && esc.t < esc.T1 + esc.T2, dt: dtS }))
+      for (const b of this.by[id]) if (b !== a && b.head && b.pos.distanceTo(a.pos) < 4 * L && b.head.idle > 6) b.head.idle = 1.5 + 2.5 * b.head.ph % 2.5;
+  }
+
+  // Another betta within sight that it faces: it flares for some seconds, then lets go for a while. (est)
+  fishRival(a, L, dtS) {
+    a.flareT = (a.flareT ?? 0) - dtS;
+    if (a.flareT > 0) return a.flaring && !a.esc;
+    let near = false;
+    if (!a.flaring) for (const b of this.by[a.sp]) {
+      if (b === a || b.dead) continue;
+      const dx = b.pos.x - a.pos.x, dy = b.pos.y - a.pos.y, dz = b.pos.z - a.pos.z, d = Math.hypot(dx, dy, dz);
+      if (d < 3 * L && Math.sin(a.yaw ?? 0) * dx + Math.cos(a.yaw ?? 0) * dz > 0.25 * d) { near = true; break; }
+    }
+    a.flaring = near; a.flareT = near ? 4 + 4 * (a.head.ph % 1) : 1 + 6 * (a.head.ph % 1) * (a.head.flare > 0.1 ? 1 : 0.1);
+    return near;
   }
 
   // A fish's fright and its escape (util/fishstart.js; 25 Dec 2026: no fish ever fled). What frightens it: the lens swooping at it (camThreat), an animal that
@@ -3560,6 +3590,7 @@ export class Animals {
         a.pitch = 0;
         a.settle = 1;
         this.frogEnd(a, sp, true);
+        W.sound?.(hp.splash ? 'splash' : 'pat', a.pos, 0.35 * sp.size);
         if (hp.splash) { W.fx?.addDrop(a.pos.x, a.pos.z, -7, 1.2); this.scareFish(a.pos, 6 + 3 * sp.size); }       // (a frog landing in the water: a real splash)
       }
       return;
@@ -6477,7 +6508,8 @@ export class Animals {
             this.tails.push({ sp: id, pos: pos.clone(), q: q.clone(), sc, age: 0, phase: 0, vy: 0, wall: !!a.wallMode, cut: 0.5 + 0.5 * 0.1, lie: false });
           }
         } else if (cm?._lo?.finish?.spine) {
-          cm.put(pos, q, sc, a.wph, amp, gait, packed, cam ? cam.distanceToSquared(a.pos) : 1e9, 0, 0, 0, 0, 1, 0, 0, 0, 0, a.tb?.c ?? null);      // (a fish: its beat and the bend along its backbone)
+          const hp = a.head ? headPose(a.head, id.split(':')[0], _headP) : NO_HEAD;
+          cm.put(pos, q, sc, a.wph, amp, gait, packed, cam ? cam.distanceToSquared(a.pos) : 1e9, hp[0], hp[1], hp[2], hp[3], 1, 0, 0, 0, 0, a.tb?.c ?? null);      // (a fish: its beat, its jaw and gill covers, the bend along its backbone)
         } else if (cm?._lo?.finish?.rig2) {
           // A body that bends without a mind steering its head (the skink): the turn's C-bend and tail, and the legs' turning mix.
           const tp = a.turnPose ?? NO_TURN, [hy2, bend2, tail2] = limitRig(planOf(sp), tp[0] + (a.visYaw ?? 0), tp[1], tp[2]);

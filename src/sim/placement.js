@@ -227,7 +227,7 @@ export const TINTS = [[1, 1, 1], [1.12, 1.04, 0.92], [0.88, 0.95, 1.08], [0.76, 
 
 // How many procedural variants are appended after the scanned models of each type, and which
 // variants read as "round" boulders (the scanned set 1 rocks are big and flat).
-export const PROC = { boulder: 4, spire: 3, stump: 3, cliff: 3, roots: 2, wood: 3 };
+export const PROC = { boulder: 4, spire: 3, stump: 3, cliff: 3, roots: 0, wood: 3 };
 
 // One seeded roll of everything that makes a piece look different from the next:
 // { variant, scale: [sx, sy, sz], flip, tint, rot }. Pure given (type, seed, count).

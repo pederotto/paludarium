@@ -24,6 +24,7 @@ export const Care = {
   feed(game, kind = 'flake') {
     const n = game.world.animals.feed(kind);
     if (!n) return 'No open water to feed.';
+    game.events?.emit('sound', 'feed');
     return kind === 'pellet' ? 'Pellets dropped: they sink straight to the bottom.' : kind === 'bloodworm' ? 'A cube of bloodworms thaws and the worms drift down.' : 'Fish food scattered on the water.';
   },
   // A cup of live feeders, let go near the animals that eat them (on dry land, or damp soil for worms).
@@ -57,6 +58,7 @@ export const Care = {
     return fruit ? `Added ${n} fruit flies and ${fruit} pieces of rotting fruit: they lay eggs on it and the maggots eat it.` : `Added ${n} fruit flies.`;
   },
   mist(game) {
+    game.events?.emit('sound', 'mist');
     const E = game.world.env;
     E.mistNow();   // a spray bottle's worth: a lot for a cube, little for a show tank (sim/env.js)
     game.world.log('Misted the tank by hand.');

@@ -10,7 +10,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn, If, float, vec2, vec3, positionWorld, normalWorld, normalView, cameraPosition, normalize, dot, abs, pow, smoothstep, mix, clamp,
-  texture, max,
+  texture, max, attribute, normalLocal, positionLocal,
 } from 'three/tsl';
 import { TANK } from '../sim/tank.js';
 import { U } from '../render/uniforms.js';
@@ -19,6 +19,8 @@ import { FX } from '../render/waterfx.js';
 import { LAMP, setLamp, lampColor, stripShadow } from '../render/lamp.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { lightBars, barSection, roomScene } from './fittings.js';
+import { disposeLightsLater } from './lightslater.js';
+import { Backdrop, floorShadow, veneerTexture } from '../render/backdrop.js';
 
 const COOL = new THREE.Color(0xf4f7ff), WARM = new THREE.Color(0xffd9a8), GLOW = new THREE.Color(1, 0.965, 0.9);
 const DEW_MIN = 0.015;   // below this much dew the beads are smaller than a pixel: the glass is simply clear
@@ -74,6 +76,7 @@ export class Stage {
 
   build() {
     const { w, d, h, closed } = TANK;
+    this.closed = closed;
     const root = this.root;
     const { g, trim: t, outW, outD, furn: f } = roomScene(TANK);
     const glass = this.glassMaterial();
@@ -115,33 +118,32 @@ export class Stage {
     // Everything in the room is boxes and cylinders painted with vertex colours: one material for the lot.
     const paint = this.paint = new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.8 });
 
-    // Lid (glass). The jar's is a thick glass stopper with a cork knob.
+    // Lid (glass). The jar's is a board of pale wood with a knob, so that one sees it is shut.
     const lid = new THREE.Mesh(new THREE.BoxGeometry(w, closed ? 0.6 : 0.3, d), glass);
     lid.position.set(0, h + (closed ? 0.35 : 0.2), 0);
     lid.name = 'lid';
     if (closed) {
       const knob = new Kit();
-      knob.cyl(2.4, 2.8, 2.2, 0, 1.4, 0, 0x8a6a48);
+      knob.box(w + g * 2 + 0.5, 1.1, d + g * 2 + 0.5, 0, 0.5, 0, 0xb08d62); knob.cyl(1.5, 1.2, 1.4, 0, 1.75, 0, 0x7d5c3a);
       lid.add(knob.mesh(paint));
     }
     root.add(lid);
     this.parts.lid = lid;
 
-    // The lamp: stock-length LED bars side by side over an open tank (engine/fittings.js), a small clip-on lamp over the jar.
+    // The lamp: stock-length LED bars side by side over an open tank (engine/fittings.js), a desk lamp over the jar.
     const metal = new THREE.MeshStandardNodeMaterial({ color: 0x1b1d20, roughness: 0.4, metalness: 0.6 });
     const glowMat = this.glowMat = new THREE.MeshBasicNodeMaterial({ color: 0xfff6e5 });
     const housing = [], lit = [];
     const piece = (list, geo, x, y, z) => { geo.translate(x, y, z); list.push(geo); };
     if (closed) {
-      const hx = w * 0.1, hz = -d * 0.08, hy = h + 9, px = w / 2 - 2, pz = -d / 2 - g - 0.6;
-      piece(housing, new THREE.CylinderGeometry(5.5, 6, 2.2, 24), hx, hy, hz);
-      piece(lit, new THREE.CylinderGeometry(4.8, 4.8, 0.2, 24), hx, hy - 1.15, hz);
-      piece(housing, new THREE.BoxGeometry(1, hy - h + 2, 1), px, (h + hy) / 2, pz);   // the clamp's post on the back edge
-      piece(housing, new THREE.BoxGeometry(2.4, 3, 2.4), px, h + 0.6, pz);
-      const ax = px - hx, az = pz - hz, len = Math.hypot(ax, az);
-      const arm = new THREE.BoxGeometry(len, 0.8, 0.8);
-      arm.rotateY(-Math.atan2(az, ax));
-      piece(housing, arm, (px + hx) / 2, hy + 0.6, (pz + hz) / 2);
+      // A desk lamp behind the jar: a weighted foot, a bent brass neck, an enamel shade with the bulb's light in it.
+      const hx = w * 0.06, hz = -d * 0.08, hy = h + 7, px = w / 2 + 4.5, pz = -d / 2 - 3, foot = -g - 0.2;
+      const shade = new THREE.LatheGeometry([[0, 3.7], [1, 3.6], [1.2, 2.7], [2.4, 2.35], [4.1, 1.2], [5.5, -0.9], [5.75, -1.5], [5.55, -1.5], [3.9, 0.9], [0, 2]].map(([a, b]) => new THREE.Vector2(a, b)).reverse(), 40);
+      piece(housing, shade, hx, hy, hz);
+      piece(lit, new THREE.SphereGeometry(1.7, 24, 14), hx, hy - 0.1, hz);
+      const V = (x, y, z) => new THREE.Vector3(x, y, z), neck = new THREE.CatmullRomCurve3([V(px, foot, pz), V(px + 0.4, h * 0.5, pz - 0.3), V(px, h + 6, pz), V(px - 3, h + 13, pz + 2), V(hx + 2, h + 14.5, hz - 0.5), V(hx, hy + 3.4, hz)], false, 'centripetal');
+      piece(housing, new THREE.TubeGeometry(neck, 60, 0.42, 12), 0, 0, 0);
+      piece(housing, new THREE.CylinderGeometry(4.4, 4.7, 1.1, 40), px, foot + 0.4, pz);
     } else {
       for (const b of lightBars(w)) {
         const s = barSection(b.len);
@@ -149,7 +151,7 @@ export class Stage {
         piece(lit, new THREE.BoxGeometry(b.len * 0.975, 0.2, s.d * 0.8), b.x, h + 3.45 - s.h / 2, -d * 0.09);
       }
     }
-    const bar = new THREE.Mesh(merge(housing), metal);
+    const bar = new THREE.Mesh(merge(housing), closed ? new THREE.MeshStandardNodeMaterial({ color: 0x1d3a2c, roughness: 0.35, metalness: 0.1, side: THREE.DoubleSide }) : metal);
     root.add(bar);
     this.parts.bar = bar;
     const glow = new THREE.Mesh(merge(lit), glowMat);
@@ -157,17 +159,22 @@ export class Stage {
     root.add(glow);
     this.parts.glow = glow;
 
-    // What the tank stands on, and the room: a floor of boards, a wall with its skirting, a pot plant, and on a side table
-    // a mug on two books. All of it has a real size, so it shows how big the tank is; it is drawn only on the title screen.
+    // What the tank stands on, at its real size, and the room round it (render/backdrop.js).
     this.furn = f;
-    const cab = new THREE.Mesh(furnitureKit(f, outW).mergeTo(), paint);
+    const { wood, things } = furnitureKit(f, outW);
+    const cab = new THREE.Mesh(wood.mergeTo(), this.standMaterial());
+    const extra = things.mesh(paint);
+    extra.receiveShadow = true;
+    cab.add(extra);
     cab.receiveShadow = true;
     root.add(cab);
     this.parts.cab = cab;
-    const room = new THREE.Mesh(roomKit(f, outW, outD).mergeTo(), paint);
-    room.receiveShadow = true;
-    root.add(room);
-    this.parts.floor = room;
+    const room = this.backdrop = new Backdrop(0);
+    root.add(room.mesh);
+    this.parts.floor = room.mesh;
+    const under = floorShadow(f.w, f.d);
+    under.position.y = 0.4;
+    room.mesh.add(under);
     this.fitScreen(this.aspect ?? 1.6);
 
     // Lights: an LED bar over the tank, room fill, and night moonlight.
@@ -190,7 +197,7 @@ export class Stage {
     else setLamp({ half: Math.max(...bars.map((b) => Math.abs(b.x) + b.len / 2)), y: h + 3, z: -d * 0.09, h, wide: barSection(bars[0].len).d * 0.4 });
     // What the tank throws back at itself: the lamp's light off the walls, the glass and the leaves from above, off the ground from below.
     L.hemi = new THREE.HemisphereLight(0xf3efe6, 0x6e604a, 0.9);
-    L.moon = new THREE.DirectionalLight(0x5c7cff, 0);
+    L.moon = new THREE.DirectionalLight(0x7d98f5, 0);
     L.moon.position.set(-w / 3, h * 1.5, d);
     root.add(L.led, L.led.target, L.hemi, L.moon);
     this.lightDir = L.led.position.clone().negate().normalize();
@@ -209,7 +216,23 @@ export class Stage {
 
   setLid(on) { this.lidOn = on; if (this.parts.lid) this.parts.lid.visible = on && !this.overhead; }
 
-  setRoom(on) { for (const k of ['cab', 'floor']) if (this.parts[k]) this.parts[k].visible = on; }
+  // The title screen shows the room sharp; in play it is the soft background of a lens focused on the tank.
+  setRoom(on) { this.backdrop?.show(on); }
+
+  // The camera under the tank's floor (the bottom layer, seen from below) looks up through where the stand is: no stand then.
+  seenFrom(y) { const { cab } = this.parts; if (cab) cab.visible = y > -2; }
+
+  // Oak veneer by place, not by unwrapping: a centimetre of board is a centimetre of picture on every face. The vertex colour is the
+  // paint or the shade of the part.
+  standMaterial() {
+    const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.5 });
+    const n = normalLocal.abs(), p = positionLocal.div(100);
+    const at = n.y.greaterThan(0.5).select(p.xz, n.x.greaterThan(0.5).select(p.zy, p.xy.add(vec2(0, 0.31))));
+    const c = attribute('color', 'vec3'), grain = texture(veneerTexture(), at);
+    m.colorNode = c.mul(grain.rgb).mul(1.6);
+    m.roughnessNode = float(0.62).sub(grain.r.mul(0.5));
+    return m;
+  }
 
   // Seen from above in play: no lid, no lamp housing in the way (the lid's state lives in the world; setLid shows it again).
   setOverhead(on) {
@@ -229,12 +252,12 @@ export class Stage {
     const L = this.lights;
     const lvl = Math.min(1.5, light);
     L.led.color.copy(COOL).lerp(WARM, warmth);
-    L.led.intensity = 3.2 * lvl;
+    L.led.intensity = (this.closed ? 5.4 : 3.2) * lvl;      // (the jar's desk lamp stands close over it)
     LAMP.light.value.set(L.led.color.r, L.led.color.g, L.led.color.b).multiplyScalar(L.led.intensity);
-    L.hemi.intensity = 0.06 + LAMP.bounce * Math.min(1, lvl);
-    L.moon.intensity = moon ? (1 - Math.min(1, lvl)) * 0.35 : 0;
+    L.hemi.intensity = (moon ? 0.12 : 0.06) + LAMP.bounce * Math.min(1, lvl);
+    L.moon.intensity = moon ? (1 - Math.min(1, lvl)) * 2.3 : 0;   // (blue night LEDs: enough to follow a frog by, 27 Dec 2026; at 0.35 the tank was black)
     this.glowMat.color.copy(GLOW).multiplyScalar(0.06 + 0.94 * Math.min(1, lvl)).lerp(WARM, warmth * 0.4);
-    this.scene.environmentIntensity = 0.04 + 0.12 * Math.min(1, lvl);
+    this.scene.environmentIntensity = 0.03 + 0.07 * Math.min(1, lvl);
   }
 
   dispose() {
@@ -254,10 +277,11 @@ export class Stage {
 // Freed a second later, not now (N20c): disposing a light frees its shadow resources, and a frame already encoded with the
 // old tank's light can still be submitted after the swap: "Buffer used in submit while destroyed" on WebGPU (bisected to
 // this dispose, 0 errors in 4 journeys with it off, 2-3 in every run with it on). Same delay as gfx.js disposePasses.
-// The beads in the four upright corners: a hollow fillet, `r` cm along each pane.
+// The beads in the two upright corners at the back: a hollow fillet, `r` cm along each pane. (In front the silicone is clear: a black bead there is seen edge-on
+// and stood as a row of dashes on the side glass.)
 function siliconeBeads(w, d, h, r, seg = 5) {
   const pos = [], nor = [], idx = [];
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+  for (const sx of [-1, 1]) for (const sz of [-1]) {
     const base = pos.length / 3, cx = sx * (w / 2 - r), cz = sz * (d / 2 - r);
     for (let k = 0; k <= seg; k++) {
       const a = (k / seg) * Math.PI / 2, x = cx + sx * r * Math.cos(a), z = cz + sz * r * Math.sin(a);
@@ -270,10 +294,6 @@ function siliconeBeads(w, d, h, r, seg = 5) {
   return geo;
 }
 
-export function disposeLightsLater(lights, ms = 1000, later = setTimeout) {
-  if (lights.length) later(() => { for (const l of lights) l.dispose?.(); }, ms);
-  return lights.length;
-}
 
 const merge = (list) => { const geo = mergeGeometries(list); for (const p of list) p.dispose(); return geo; };
 
@@ -294,25 +314,35 @@ class Kit {
   mesh(mat) { return new THREE.Mesh(this.mergeTo(), mat); }
 }
 
-const WOOD = 0x3a2b20, CARCASS = 0x1c1612, PLINTH = 0x100d0b, HANDLE = 0x9a968e;
+// (shades laid over the veneer: Stage.standMaterial)
+const WOOD = 0xe6ded4, TOP = 0xd2c8bc, CARCASS = 0x4a4440, PLINTH = 0x2a2725, HANDLE = 0xa88a56;
 
 // The cabinet or side table under the tank (engine/fittings.js), its top at y = 0 (Stage.fitScreen puts it under the tank).
 function furnitureKit(f, outW) {
-  const k = new Kit(), H = f.h;
+  const k = new Kit(), q = new Kit(), H = f.h;
   if (f.kind === 'table') {
-    k.box(f.w, 3, f.d, 0, -1.5, 0, 0x33261b);
+    k.box(f.w, 3, f.d, 0, -1.5, 0, TOP);
     k.box(f.w - 7, 7, f.d - 7, 0, -6.5, 0, WOOD);                    // the apron under the top
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(3.5, H - 3, 3.5, sx * (f.w / 2 - 4), -3 - (H - 3) / 2, sz * (f.d / 2 - 4), WOOD);
-    k.box(f.w - 9, 2, f.d - 9, 0, -H + 15, 0, 0x33261b);            // a shelf low down
+    k.box(f.w - 9, 2, f.d - 9, 0, -H + 15, 0, TOP);            // a shelf low down
     // Beside the tank on the top: two books and a mug (about 8 cm across and 9.5 cm tall: everyone knows that size).
     const bx = (outW / 2 + f.w / 2) / 2 + 1, bz = 2;
-    k.box(13, 2.4, 19, bx, 1.2, bz, 0x5a2622, 0.12);
-    k.box(12, 3, 17.5, bx - 0.4, 3.9, bz - 0.5, 0x22344a, -0.08);
-    const my = 5.4 + 4.75;
-    k.cyl(4.1, 3.9, 9.5, bx, my, bz, 0xcfc8bb, 20);
-    k.cyl(3.6, 3.6, 0.2, bx, my + 4.7, bz, 0x2a1a10, 20);
-    k.add(new THREE.TorusGeometry(2.3, 0.55, 6, 14), 0xcfc8bb, bx + 4.4, my + 0.3, bz);
-    return k;
+    // A book: two boards a little larger than the block of pages between them, a rounded back, a title band on it.
+    const book = (w, h, dd, x, y, z, cloth, ry) => {
+      const put = (geo, color, px, py, pz) => { geo.translate(px, py, pz); geo.rotateY(ry); q.add(geo, color, x, y, z); };
+      for (const sy of [-1, 1]) put(new THREE.BoxGeometry(w, 0.26, dd), cloth, 0, sy * (h / 2 - 0.13), 0);
+      put(new THREE.BoxGeometry(w - 0.7, h - 0.5, dd - 0.8), 0xc9bda2, 0.1, 0, 0);
+      const back = new THREE.CylinderGeometry(h / 2, h / 2, dd, 14, 1, false, Math.PI, Math.PI); back.rotateX(Math.PI / 2); back.scale(0.45, 1, 1); put(back, cloth, -w / 2 + 0.05, 0, 0);
+    };
+    book(13, 2.4, 19, bx, 1.2, bz, 0x5a2622, Math.PI / 2 + 0.12);
+    book(12, 3, 17.5, bx - 0.4, 3.9, bz - 0.5, 0x22344a, Math.PI / 2 - 0.1);
+    // The mug: turned on a wheel, its wall as thick as a real one's.
+    const my = 5.4, clay = 0xb9b0a0, mug = [[0, 0.35], [3.2, 0.35], [3.35, 0], [3.7, 0.15], [4.0, 1.2], [4.05, 5], [4.1, 9.2], [4.0, 9.45], [3.8, 9.4], [3.72, 9], [3.7, 7.9]];
+    q.add(new THREE.LatheGeometry(mug.map(([x, y]) => new THREE.Vector2(x, y)), 40), clay, bx, my, bz);
+    q.cyl(3.72, 3.72, 0.1, bx, my + 7.9, bz, 0x1c100a, 32);
+    const ear = new THREE.TorusGeometry(2.5, 0.5, 10, 28, Math.PI * 1.1); ear.scale(0.9, 1.15, 1); ear.rotateZ(-Math.PI * 0.55);
+    q.add(ear, clay, bx + 3.9, my + 4.9, bz);
+    return { wood: k, things: q };
   }
   const top = 2.5, plinth = 8, body = H - top - plinth;
   k.box(f.w + 1.6, top, f.d + 1.6, 0, -top / 2, 0, WOOD);
@@ -324,47 +354,7 @@ function furnitureKit(f, outW) {
     const x = -f.w / 2 + edge + dw / 2 + i * (dw + gap);
     k.box(dw, dh, 1.2, x, -top - edge - dh / 2, z, WOOD);
     const side = n === 1 ? 1 : x < 0 ? 1 : -1;
-    k.box(0.9, 12, 1.4, x + side * (dw / 2 - 4), -top - edge - 13, z + 1, HANDLE);
+    q.box(0.9, 12, 1.4, x + side * (dw / 2 - 4), -top - edge - 13, z + 1, HANDLE);
   }
-  return k;
-}
-
-// The room round the furniture, its floor at y = 0: boards about 18 cm wide, a wall behind with a skirting board (one-sided,
-// so the camera circling the tank on the title screen sees through it from behind) and a snake plant in a pot on the floor.
-function roomKit(f, outW, outD) {
-  const k = new Kit();
-  const rnd = (i) => { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
-  const bw = 18, span = 900;
-  for (let c = 0, x = -span / 2; x < span / 2; c++, x += bw) {
-    for (let z = -span / 2 - rnd(c) * 160, j = 0; z < span / 2; j++) {
-      const len = 120 + rnd(c * 31 + j) * 140, z0 = Math.max(z, -span / 2), z1 = Math.min(z + len, span / 2);
-      const tone = 0.8 + rnd(c * 7 + j * 13) * 0.4, col = new THREE.Color(0x231a12).multiplyScalar(tone);
-      const p = new THREE.PlaneGeometry(bw - 0.25, z1 - z0 - 0.25);
-      p.rotateX(-Math.PI / 2);
-      k.add(p, col, x + bw / 2, 0, (z0 + z1) / 2);
-      z += len;
-    }
-  }
-  const zw = -(Math.max(f.d, outD) / 2 + 6);
-  const wall = new THREE.PlaneGeometry(span, 260);
-  k.add(wall, 0x262c30, 0, 130, zw);
-  k.add(new THREE.PlaneGeometry(span, 9), 0x55585a, 0, 4.5, zw + 1.2);
-  k.add(new THREE.PlaneGeometry(span, 0.8), 0x6a6d6c, 0, 9.2, zw + 1.6);
-  // A light switch on the wall at the usual height (a metre up, 8.5 cm square), right of the furniture.
-  k.box(8.5, 8.5, 0.8, f.w / 2 + 22, 100, zw + 0.4, 0xc9c5bc);
-  k.box(5.2, 5.2, 1.1, f.w / 2 + 22, 100, zw + 0.6, 0xd8d4cc);
-  // The snake plant: a terracotta pot 26 cm across and leaves up to about 85 cm, beside the furniture on the left.
-  const px = -(f.w / 2 + 24), pz = zw + 22;
-  k.cyl(13, 10, 24, px, 12, pz, 0x6e3c2a);
-  k.cyl(14, 14, 3, px, 24.5, pz, 0x7a4430);
-  k.cyl(12.6, 12.6, 0.4, px, 25.6, pz, 0x1d150f);
-  for (let i = 0; i < 8; i++) {
-    const hgt = 56 + rnd(i + 3) * 30, blade = new THREE.ConeGeometry(2.8, hgt, 4);
-    blade.scale(1, 1, 0.3);
-    blade.translate(0, hgt / 2, 0);
-    blade.rotateZ((rnd(i + 11) - 0.5) * 0.45);
-    blade.rotateY(i * 2.4);
-    k.add(blade, new THREE.Color(0x284a24).multiplyScalar(0.75 + rnd(i + 5) * 0.4), px + (rnd(i + 17) - 0.5) * 8, 25.5, pz + (rnd(i + 23) - 0.5) * 8);
-  }
-  return k;
+  return { wood: k, things: q };
 }

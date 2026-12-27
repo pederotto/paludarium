@@ -560,6 +560,7 @@ export class ToolController {
       }
     }
     this.strokeChanged = true;
+    this.game.events.emit('stroke', this.tool);
     if (!onWall) W.terrain.compose();
     W.terrain.update();
     W.wall.update();

@@ -219,6 +219,29 @@ export class World {
     this.log('New tank. Sculpt the ground, add hardscape, fill it with water and place the pump outlets. Then plant it and let it settle before adding animals.');
   }
 
+  // The career's first jar (27 Dec 2026): not a bare box. Mira has laid the soil in a slope, set one stone and the first cushions of moss, and left
+  // the rest: what is here fills none of the first commission's goals by itself.
+  firstJar() {
+    const { w, d, h } = TANK, T = this.terrain, F = T.field, G = this.wall.field;
+    for (let j = 0; j <= F.ny; j++) for (let i = 0; i <= F.nx; i++) {
+      const [x, z] = F.toWorld(i, j), u = x / (w / 2), v = z / (d / 2);
+      F.base[F.idx(i, j)] = 2.4 + h * 0.075 * smooth(0.6, -0.9, v) + h * 0.05 * Math.exp(-(((u + 0.45) / 0.5) ** 2 + ((v + 0.35) / 0.6) ** 2)) + 0.12 * Math.sin(x * 1.3) * Math.cos(z * 1.1);
+    }
+    // Moss in cushions of many sizes, thick round the stone and along the back, not one round patch.
+    const r = rng(7), dab = (f, a, b, n, sa, sb, size) => { for (let k = 0; k < n; k++) f.brush((a + (r() + r() - 1) * sa) * w / 2, b(r() + r() - 1) * (f === F ? d / 2 : h), size * w * (0.35 + 0.65 * r()), 'paint', 3.4, { mat: MAT.moss }); };
+    dab(F, -0.42, (q) => -0.42 + q * 0.34, 34, 0.5, 0, 0.1); dab(F, 0.62, (q) => -0.78 + q * 0.16, 9, 0.3, 0, 0.07);
+dab(G, -0.62, (q) => 0.08 + Math.abs(q) * 0.07, 12, 0.34, 0, 0.07);
+    F.dirty = G.dirty = true;
+    this.groundChanged();
+    this.decor.addPiece('boulder', -w * 0.17, -d * 0.16, { size: w * 0.3, variant: 1, rot: 0.8, sink: 0.25 });
+    this.decor.addPiece('boulder', w * 0.02, -d * 0.02, { size: w * 0.13, variant: 9, rot: 2.1, sink: 0.3 });
+    this.decor.addPiece('roots', w * 0.24, -d * 0.2, { size: w * 0.56, variant: 1, rot: 0.6 });
+    this.groundChanged();
+    // One young fern against the root: the jar is alive from the first second, and the first goal has begun.
+    const p = new THREE.Vector3(w * 0.13, 0, -d * 0.27); p.y = T.heightAt(p.x, p.z);
+    this.plants.add('fern', p, { normal: T.normalAt(p.x, p.z), grown: 0.55, scale: 0.9, rot: 1.1 });
+  }
+
   async init() {
     await Promise.all([this.decor.preload(), this.plants.preload()]);
     // (the generated rocks and wood and the scanned plants, `lazy` in PIECES and PLANTS, come later: Game.background)

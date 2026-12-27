@@ -22,14 +22,15 @@
 // makes re-stamping fast enough to follow a piece while you drag it.
 
 import * as THREE from 'three/webgpu';
-import { float, vec2, vec3, vec4, normalView, normalize, cameraViewMatrix, positionWorld, positionView, smoothstep, normalWorld, mix, texture, uv, modelScale, varying, normalMap, attribute } from 'three/tsl';
+import { float, vec2, vec3, vec4, normalView, normalize, cameraViewMatrix, positionWorld, smoothstep, normalWorld, mix, texture, uv, modelScale, varying, normalMap } from 'three/tsl';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
-import { TEX, modelParts, loadBinary, setGroundSet, fetchModels } from '../render/assets.js';
+import { TEX, modelParts, setGroundSet, fetchModels } from '../render/assets.js';
 import { hardscapeMaterial, mossOn, mouldMix, wet, triplanar, blendWeights, noise3 } from '../render/shaders.js';
 import { U } from '../render/uniforms.js';
 import { TANK } from './tank.js';
 import { rng, clamp, hash3 } from '../util/math.js';
+import { rootWoodGeo } from './rootwood.js';
 import { TINTS, PROC, rollLook, hullPoints, transformedBox, boxShift, nearestWall, faceQuat, faceOrigin, FACE_EMBED, SLOPE_NORMAL_Y, restLift, lieLift, plantLift, groundNormal } from './placement.js';
 import { rand } from '../util/rng.js';
 
@@ -41,12 +42,10 @@ THREE.Mesh.prototype.raycast = acceleratedRaycast;
 // planted like the rest: the whole base at or under the ground, sunk by a share of the height); `slope` pieces placed
 // without a tilt turn to the slope of the ground under them (a slab, a cork tube, a log, a patch of pebbles).
 export const PIECES = {
-  boulder: { name: 'Mossy boulder', model: ['rock_moss_set_01', 'rock_moss_set_02'], size: 10, stamp: true, moss: 0.55 },
+  boulder: { name: 'Mossy boulder', model: ['rock_moss_set_01', 'rock_moss_set_02'], size: 10, stamp: true, moss: 0.55, grain: 0.85 },
   spire: { name: 'Stone spire', procedural: true, size: 30, stamp: true, moss: 0.5 },
   cliff: { name: 'Cliff face', model: ['rock_face_01'], size: 26, stamp: true, moss: 0.45, face: true },
-  // (sink: the scan is a root ball dug out with its soil plug, cut flat underneath: sunk deeper, the plug's cut sides are buried
-  // instead of hanging over a slope or in the water)
-  roots: { name: 'Roots', model: ['root_cluster_01'], size: 30, stamp: false, moss: 0.25, sink: 0.3 },
+  roots: { name: 'Root wood', procedural: true, size: 30, stamp: false, moss: 0.22, sink: 0.05 },      // sim/rootwood.js
   stump: { name: 'Tree stump', model: ['tree_stump_01'], size: 16, stamp: true, moss: 0.4 },
   wood: { name: 'Driftwood', model: ['dead_tree_trunk'], size: 36, stamp: false, moss: 0.3, lie: true, slope: true },
   // From the keeper's care sheets (2026-10): a hide and a cave-or-ramp stone. Not stamped, so animals walk under them
@@ -346,7 +345,7 @@ function spireMaterial(tint = null) {
 }
 
 // --- Bark ------------------------------------------------------------------------------------------------
-// Every wood piece but the two scans that keep their photo (the root ball and the stump on its patch of forest floor) wears
+// Every wood piece but the scan that keeps its photo (the stump on its patch of forest floor) wears
 // one baked, tileable furrowed bark (tools/bake-bark.mjs: colour, height in alpha, normal map). The geometry carries bark
 // coordinates in tiles of BARK_TILE_CM: u round the wood, a whole number of tiles round a closed trunk so the seam
 // closes, v along the grain, laid out at the piece's catalogue size (so a piece drawn bigger or smaller has bark a little
@@ -365,7 +364,7 @@ export function barkMaterial(along, tint = null, moss = 0.3) {
   const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
   m.shadowSide = THREE.BackSide;
   const S = modelScale.abs();
-  const stretch = along === 'x' ? S.x.mul(2).div(S.y.add(S.z)) : S.y.mul(2).div(S.x.add(S.z));
+  const stretch = along === 'all' ? float(1) : along === 'x' ? S.x.mul(2).div(S.y.add(S.z)) : S.y.mul(2).div(S.x.add(S.z));
   const buv = varying(uv().mul(vec2(1, stretch)), 'vBarkUV');
   const tx = texture(TEX.bark, buv);
   const pw = positionWorld;
@@ -390,57 +389,6 @@ export function barkMaterial(along, tint = null, moss = 0.3) {
   m.normalNode = normalMap(texture(TEX.barkNormal, buv), vec2(float(1).sub(cover.mul(0.7))));
   m.userData.barkUV = { size: 512, along };     // for tools/steps/decor-ground.mjs (texel density)
   barkMats.set(key, m);
-  return m;
-}
-
-// The scanned root ball (an open sheet of soil, a bank face, with roots on it): its photo is 512 px for 4 m of scan, so on the
-// roots it was a few smeared texels across (17 texels/cm at the catalogue size, in the soil's colour). tools/bake-bark.mjs
-// (`roots`) finds the root strands and lays bark coordinates along each, in tiles of 3 cm (finer plates than a trunk's, as on
-// a thin root), stored per vertex: they go in as 'uv1' and how much of a strand each vertex is as 'barkMask'. Returns false
-// (and the piece keeps its photo) when the file is missing or was made for another mesh.
-function rootBarkAttributes(g, buf) {
-  if (!buf || buf.byteLength < 8) return false;
-  const dv = new DataView(buf), n = dv.getUint32(0, true);
-  if (n !== g.attributes.position.count || buf.byteLength < 8 + n * 5) return false;
-  const step = dv.getFloat32(4, true), u = new Int16Array(buf, 8, n), v = new Int16Array(buf, 8 + n * 2, n), s = new Uint8Array(buf, 8 + n * 4, n);
-  const uv1 = new Float32Array(n * 2), k = new Float32Array(n);
-  for (let i = 0; i < n; i++) { uv1[i * 2] = u[i] * step; uv1[i * 2 + 1] = v[i] * step; k[i] = s[i] / 255; }
-  g.setAttribute('uv1', new THREE.BufferAttribute(uv1, 2));
-  g.setAttribute('barkMask', new THREE.BufferAttribute(k, 1));
-  return true;
-}
-
-// Its material: the scan's photo and normal map on the soil (moss, algae, mould and wetness as hardscapeMaterial), the furrowed
-// bark on the strands, warmed toward the scan's root colour. The bark's normal map is turned into the strand's own frame from
-// the screen derivatives of 'uv1' (three's normal map takes its frame from the first uv set, the photo's atlas).
-const ROOT_TINT = [1.6, 1.15, 0.82];
-function rootsMaterial(src, moss, tint) {
-  const m = new THREE.MeshStandardNodeMaterial({ roughness: 0.9, metalness: 0 });
-  m.shadowSide = THREE.BackSide;
-  if (src.roughnessMap) m.roughnessMap = src.roughnessMap;
-  const pw = positionWorld, buv = uv(1), k = smoothstep(0.3, 0.8, attribute('barkMask', 'float'));
-  const bark = texture(TEX.bark, buv);
-  let base = mix(src.map ? texture(src.map, uv()).rgb : vec3(0.3, 0.17, 0.1), bark.rgb.mul(vec3(...ROOT_TINT)), k);
-  if (tint) base = base.mul(vec3(tint[0], tint[1], tint[2]));
-  const n = noise3(pw.mul(0.25)).mul(0.5).add(noise3(pw.mul(0.9)).mul(0.25));
-  const aboveWater = smoothstep(0.0, 1.5, pw.y.sub(U.waterLevel));
-  const cover = smoothstep(0.75 - moss * 0.6, 0.95 - moss * 0.5, normalWorld.y.add(n).add(float(1).sub(bark.a).mul(k).mul(0.25)).sub(float(1).sub(U.rockMoss).mul(0.9))).mul(aboveWater);
-  base = mix(base, mossOn(pw, blendWeights()), cover);
-  const film = smoothstep(0.2, -0.5, pw.y.sub(U.waterLevel)).mul(U.algaeFilm).mul(noise3(pw.mul(0.5)).mul(0.4).add(0.6));
-  base = mix(base, U.algaeColor, film.clamp(0, 0.7));
-  const [color, emissive] = wet(mouldMix(base, pw), pw);
-  m.colorNode = color;
-  m.emissiveNode = emissive;
-  // Bark normal in the strand's frame (http://www.thetenthplanet.de/archives/1180, as three's TangentUtils, on uv1).
-  const q0 = positionView.dFdx(), q1 = positionView.dFdy(), s0 = buv.dFdx(), s1 = buv.dFdy(), N = normalView;
-  const q1p = q1.cross(N), q0p = N.cross(q0);
-  const T = q1p.mul(s0.x).add(q0p.mul(s1.x)), B = q1p.mul(s0.y).add(q0p.mul(s1.y));
-  const sc = T.dot(T).max(B.dot(B)).max(1e-20).inverseSqrt();
-  const tn = texture(TEX.barkNormal, buv).xyz.mul(2).sub(1);
-  const barkN = T.mul(sc.mul(tn.x)).add(B.mul(sc.mul(tn.y))).add(N.mul(tn.z));
-  const soilN = src.normalMap ? normalMap(texture(src.normalMap, uv())) : N;
-  m.normalNode = normalize(mix(soilN, barkN, k));
-  m.userData.barkUV = { size: 512, attr: 'uv1', mask: 'barkMask' };     // for tools/steps/decor-ground.mjs (texel density)
   return m;
 }
 
@@ -582,9 +530,9 @@ export class Decor {
   async preload() {
     const srcMats = new Map();
     const stoneMats = new Map();
-    const scanned = (src, moss) => (tint) => {
-      const k = src.uuid + '/' + moss + '/' + (tint ? tint.join() : '');
-      if (!srcMats.has(k)) srcMats.set(k, hardscapeMaterial(src, { moss, tint }));
+    const scanned = (src, moss, grain = 0) => (tint) => {
+      const k = src.uuid + '/' + moss + '/' + grain + '/' + (tint ? tint.join() : '');
+      if (!srcMats.has(k)) srcMats.set(k, hardscapeMaterial(src, { moss, tint, grain }));
       return srcMats.get(k);
     };
     const stone = (tint) => {
@@ -593,7 +541,6 @@ export class Decor {
       return stoneMats.get(k);
     };
     const part = (geometry, make, name) => ({ geometry, make, name, mats: new Map(), get material() { return this.mats.get(0) ?? (this.mats.set(0, make(null)), this.mats.get(0)); } });
-    const rootBin = loadBinary('ground/root_cluster_01_bark.bin');
     // One scanned type: every mesh of each of its models becomes a variant (`rel`, `sink`: the model's `per` entry, see PIECES).
     const loadScanned = async (type, def) => {
       const list = [];
@@ -609,13 +556,8 @@ export class Decor {
           g.computeBoundingBox();
           g.computeBoundingSphere();
           g.computeBoundsTree();
-          list.push({ ...part(g, scanned(p.material, def.moss), p.name), src: p.material, rel: per.rel ?? 1, sink: per.sink ?? 0, model: name });
+          list.push({ ...part(g, scanned(p.material, def.moss, def.grain), p.name), src: p.material, rel: per.rel ?? 1, sink: per.sink ?? 0, model: name });
         }
-      }
-      // The root ball's strands in bark (rootBarkAttributes); its warped variants below copy the attributes and material.
-      if (type === 'roots' && list[0] && rootBarkAttributes(list[0].geometry, await rootBin)) {
-        const r = list[0], mats = new Map();
-        list[0] = { ...part(r.geometry, (tint) => { const k = tint ? tint.join() : ''; if (!mats.has(k)) mats.set(k, rootsMaterial(r.src, def.moss, tint)); return mats.get(k); }, r.name), src: r.src };
       }
       this.parts[type] = list;
     };
@@ -680,6 +622,14 @@ export class Decor {
       P.stump.push(part(geometry, bark('y', PIECES.stump.moss), 'stumpx' + i));
     });
 
+    // Root wood: a low spreading one, one with antlers, a tall thin tangle.
+    const r5 = R(947), ROOT = [1.5, 1.12, 0.84];
+    P.roots = [{ limbs: 8, up: 1, high: 0.26 }, { limbs: 6, up: 3, high: 0.42 }, { limbs: 9, up: 2, high: 0.36, thick: 0.031, knot: 0.22 }].map((o, i) => {
+      const geometry = rootWoodGeo(r5, o);
+      geometry.computeBoundsTree();
+      return part(geometry, (tint) => barkMaterial('all', ROOT.map((v, k) => v * (tint?.[k] ?? 1)), PIECES.roots.moss), 'rootwood' + i);
+    });
+
     // Cork bark tubes and slate slabs (dark stone).
     const r6 = R(1201);
     P.cork = [{ arc: Math.PI }, { arc: Math.PI * 1.25, rad: 0.34 }, { arc: Math.PI * 0.85, rad: 0.27 }].map((o, i) => {
@@ -740,10 +690,6 @@ export class Decor {
     derive('cliff', 3, 831, (rr) => {
       const sh = (rr() - 0.5) * 0.4, f1 = 0.008 + rr() * 0.01, p1 = rr() * 6.28, p2 = rr() * 6.28, am = 14 + rr() * 14, nar = 0.75 + rr() * 0.3;
       return (v) => { v.x = (v.x + v.y * sh) * nar; v.x += Math.sin(v.y * f1 + p1) * am; v.y += Math.cos(v.x * f1 + p2) * am * 0.4; if (v.z > 0) v.z += Math.sin(v.x * 0.012 + p1) * (v.z / 190) * am * 0.5; };
-    });
-    derive('roots', 2, 947, (rr) => {
-      const tw = (rr() - 0.5) * 0.9, am = 8 + rr() * 8, p1 = rr() * 6.28;
-      return (v) => { const a = (v.y / 150) * tw, c = Math.cos(a), s2 = Math.sin(a), x = v.x * c - v.z * s2, z = v.x * s2 + v.z * c; v.x = x + Math.sin(v.z * 0.02 + p1) * am; v.z = z + Math.cos(v.x * 0.02 + p1) * am; };
     });
     derive('wood', 3, 1051, (rr, i) => {
       const bend = [0.22, -0.18, 0.1][i], tw = (rr() - 0.5) * 0.8, p1 = rr() * 6.28;
