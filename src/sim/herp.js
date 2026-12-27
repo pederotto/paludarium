@@ -420,7 +420,7 @@ function pickLeg(m, P, s, home, rnd) {
   let best = null, bs = -1e9;
   for (const p of c) {
     if (!p.wall && !validGoal(s, p.x, p.z)) continue;
-    let sc = rnd() * 0.6 + (p.damp ?? 0) * 0.8 + (p.near ?? 0) * 0.5 + (p.cover ?? 0) * 0.3 + (p.food ?? 0) * 0.9;
+    let sc = rnd() * 0.6 + (p.damp ?? 0) * 0.8 + (p.near ?? 0) * 0.5 + (p.cover ?? 0) * 0.3 + (p.food ?? 0) * 0.9 - (p.steep ?? 0) * 3;
     if (P.style === 'wall' && p.wall) sc += GECKO.wallPref;     // (gecko) vertical space first
     if (home) { const dh = Math.hypot(p.x - home.x, p.z - home.z); if (dh > P.range) sc -= (dh - P.range) * 0.08; }
     if (sc > bs) { bs = sc; best = p; }

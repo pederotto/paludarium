@@ -57,6 +57,8 @@ Building a world is mostly building shaders. three.js keys a compiled shader by 
 - **One pool mirror for every preset** (`render/waterfx.js`). Low once had a branch that read nodes first built inside High's `If`: they were empty there and its pools were a flat navy sheet. Values used on both sides of an `If` are made before it.
 - **The hero tank**: the title shows a finished rainfall tank (`HERO`, `app/game.js`), and Sandbox starts in the same world. A career starts in `World.firstJar()`: soil, moss, two stones, root wood and one young fern; its goals must be unmet at the start.
 - **A finished set opens well**: at its thermostat's temperature, its place's humidity, and never with the pump dry (`tuneLand` keeps 1.7 cm over the intake). A set that greets the player with an alarm is a bug in the set.
+- **Where animals settle** (`sim/facerise.js` `restSlope`, `REST_GRADE` 38 degrees under the whole body): a newt or salamander crosses a steep face but walks on to level ground before it pauses (`Animals.levelOut`), homes and routes prefer level ground, and a set places land animals level, apart and clear of falling water (`sitSpot`). Highland, resting salamanders: 22 degrees on average, was 40.
+- **Beds**: `bedPaint` in `sim/generator.js` is the one rule for a pool's floor: sand, soil or gravel only where it can lie, bare rock above that, coarse grains sorted into drifts.
 - **Cost** (M1, 1280 x 800, one frame, against 7a8f194): High 12.8 / 14.3 / 11.4 ms for suriname / choco / blackwater (was 11.2 / 13.1 / 10.1); Low 8.1 / 9.2 / 6.0 (was 7.2 / 8.5 / 5.3); WebGL 2 Balanced choco 15.8, blackwater 12.8 (was 14.7, 11.7).
 
 ## Performance notes

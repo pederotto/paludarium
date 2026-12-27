@@ -10,3 +10,8 @@ export function faceRise(h, x, z, r = FACE_R) {
 }
 // A cell is a cliff for a surface walker only if the ground is steeper than 60 degrees (grad2 > 3) AND the face rises more than `up`.
 export const isCliff = (grad2, rise, up) => grad2 > 3 && rise > up;
+
+// How steep the ground is under a whole body (rise over run), not at one point: a pebble's edge is no slope to a 15 cm salamander.
+export const restSlope = (h, x, z, r = 2.5) => Math.hypot(h(x + r, z) - h(x - r, z), h(x, z + r) - h(x, z - r)) / (2 * r);
+// What an animal without toe pads settles on: 38 degrees. Steeper ground it crosses, but does not rest on.
+export const REST_GRADE = 0.78;

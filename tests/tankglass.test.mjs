@@ -39,7 +39,7 @@ test('the background ends on the glass: closed from the back pane to its face, w
 
 test('the bed of a premade set is painted only where it can rest', () => {
   const src = fs.readFileSync(new URL('../src/sim/generator.js', import.meta.url), 'utf8');
-  const body = src.slice(src.indexOf('function groundPaint'), src.indexOf('// A mound: 1 at the centre')), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const body = src.slice(src.indexOf('function bedPaint'), src.indexOf('// A mound: 1 at the centre')), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
   const groundPaint = new Function('MAT', 'NMAT', 'REPOSE', 'smooth', `${body}; return groundPaint;`)(MAT, 6, REPOSE, smooth);
   for (const bed of [MAT.sand, MAT.gravel, MAT.soil]) {

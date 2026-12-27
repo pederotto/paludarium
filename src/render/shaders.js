@@ -113,7 +113,7 @@ export function substrateMaterial({ perVertexWater = false, weights } = {}) {
   const slow = noise3(pw.mul(0.06));
   const cn = domeNoise(pw, slow);
   // The weights here, looked up a few millimetres to the side by the same two noises: borders wander instead of following the grid.
-  const place = uniform(weights.place), wander = vec2(cn, noise3(pw.mul(0.9).add(5.3))).mul(0.55);
+  const place = uniform(weights.place), wander = vec2(cn, noise3(pw.mul(0.9).add(5.3))).mul(perVertexWater ? mix(float(0.55), float(1.7), smoothstep(0.35, 0.85, float(1).sub(abs(normalWorld.y)))) : 0.55);   // (more on a steep face: the paint lies in the plan, one cell of it ran down the whole cliff as a streak)
   const wuv = (perVertexWater ? pw.xz : pw.xy).add(wander).sub(place.xy).mul(place.zw);
   const w0 = texture(weights.tex[0], wuv), w1 = texture(weights.tex[1], wuv), ws = [w0.x, w0.y, w0.z, w1.x, w1.y, w1.z].map((w) => w.toVar());
   // Only the grounds that are here are read, and only from the sides this slope shows (25 Dec 2026: six pictures from three sides each, 18

@@ -1,7 +1,9 @@
 // The ends of the background, where it meets the side glass: a keeper cuts the foam to the glass and runs a bead of black silicone down the joint.
 // Without them the relief ended in the air a hair from the pane, a ragged cut-out from the front and an open shell from the side.
 import * as THREE from 'three/webgpu';
-import { TANK } from '../sim/tank.js';
+import { TANK, NMAT } from '../sim/tank.js';
+import { TEX } from './assets.js';
+import { groundMeans } from './glassmirror.js';
 
 const BEAD = 0.13;                               // cm the joint shows (26 Dec 2026: a 5 mm bead of black drew a ragged crack down both corners; the foam is cut tight and coated over the joint)
 
@@ -27,7 +29,7 @@ export function edgeStrips(w, d, rows, yAt, zAt, bead = BEAD) {
 export class WallEdge {
   constructor(parent, world) {
     this.world = world;
-    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardNodeMaterial({ color: 0x1d1610, roughness: 0.85, metalness: 0, side: THREE.DoubleSide }));
+    this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide }));
     this.mesh.name = 'wall-edge'; this.mesh.receiveShadow = true;
     parent.add(this.mesh);
   }
@@ -39,7 +41,20 @@ export class WallEdge {
     const f = Wl.field, { pos, idx } = edgeStrips(TANK.w, TANK.d, f.rows, (j) => f.ob + j * f.db, (x, y) => Wl.zAt(x, y));
     const old = this.mesh.geometry, geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(this.coat(f), 3));
     this.mesh.geometry = geo; old.dispose();
+  }
+
+  // The joint is coated with what the background wears beside it (27 Dec 2026: near-black, it drew a wobbly crack down both corners).
+  coat(f) {
+    const mean = groundMeans(TEX.ground.map((t) => t?.image)), out = [], smooth = [0, 0, 0];
+    for (const i of [1, f.cols - 2]) for (let j = 0; j < f.rows; j++) {
+      const o = (j * f.cols + i) * NMAT; let w = 0; const c = [0, 0, 0];
+      for (let m = 0; m < NMAT; m++) { const k = f.mat[o + m]; if (k) { w += k; for (let n = 0; n < 3; n++) c[n] += mean[m][n] * k; } }
+      for (let n = 0; n < 3; n++) smooth[n] = j ? smooth[n] * 0.6 + (c[n] / (w || 1)) * 0.4 : c[n] / (w || 1);
+      for (let v = 0; v < 3; v++) out.push(...smooth);
+    }
+    return out;
   }
 
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); }

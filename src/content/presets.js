@@ -408,7 +408,7 @@ const S1 = {
   sierrapools: { plus: { plants: ['bromeliad', 'tillandsia', 'fern'], flora: [['bromeliad', 3, 'flat'], ['tillandsia', 3, 'wall'], ['fern', 2, 'flat']], stock: [['bumblebee', 5, 'bank']] } },
   beechseep: { ...COOL(18), env: { setpoint: 18, chill: 1, coolSet: 18, fogger: 0.5 }, gear: ['chiller', 'fogger'], pool: 0.5, plus: { plants: ['hartstongue'], flora: [['weed', 5, 'flat'], ['bilberry', 3, 'flat'], ['fernph', 4, 'flat'], ['hartstongue', 4, 'flat']] } },
   oakpond: { ...COOL(18), level: 0.3, plus: { stock: [['marbled', 3, 'bank']] } },
-  frogpond: { ...COOL(18), pool: 1.0 },
+  frogpond: { ...COOL(18), pool: 1.0, plus: { flora: [['weed', 6, 'deep:3'], ['fernph', 4, 'bank'], ['hartstongue', 4, 'flat'], ['bilberry', 4, 'flat'], ['grass', 6, 'bank']] } },
   chinampa: { ...COOL(17), level: 0.5, pool: 1.2, rate: 60, bed: 'soil', plus: { plants: ['cattail'], flora: [['cattail', 4, 'edge'], ['frogbit', 6, 'deep:4'], ['vallisneria', 8, 'deep:8']] } },
   riverbank: { level: 0.45, rate: 420, rocks: 6, bed: 'gravel', plus: { plants: ['pothos', 'rotala', 'vallisneria', 'crypt'], flora: [['pothos', 6, 'wall'], ['vallisneria', 8, 'deep:8'], ['javamoss', 5, 'edge'], ['rotala', 6, 'deep:6'], ['crypt', 6, 'deep:6']] } },
   klong: { rate: 50, bed: 'soil', plus: { plants: ['pothos', 'vallisneria', 'crypt', 'javamoss'], flora: [['vallisneria', 6, 'deep:6'], ['javamoss', 4, 'edge'], ['pothos', 3, 'wall'], ['fern', 3, 'flat'], ['crypt', 5, 'deep:6']] } },
@@ -468,7 +468,7 @@ const LOOK = {
   atlantic: { wall: { style: 'crag', relief: 1.3, moss: 0.45, rock: 0.45 }, mix: { logs: 0, roots: 0, boulders: 3 }, rocks: 5, clump: 3 },
   keralapool: { wall: { style: 'blocks', relief: 0.25, moss: 1.2, rock: 0.9 }, mix: { logs: 0, roots: 0, boulders: 0 }, bed: 'soil', level: 0.3, ground: { moss: 0.3, gravelBand: 0.3 }, clump: 6 },
   oakpond: { env: { filterKind: 'matten' }, gear: ['filterMatten'], wall: { style: 'boulders', moss: 0.55, rock: 0.4 }, mix: { logs: 2, roots: 1, boulders: 1 }, bed: 'soil', clump: 4 },
-  frogpond: { env: { filterKind: 'matten' }, gear: ['filterMatten'], wall: { style: 'boulders', moss: 0.6, rock: 0.4 }, mix: { logs: 3, roots: 1, boulders: 1 }, bed: 'soil', clump: 4 },
+  frogpond: { env: { filterKind: 'matten', drainage: 1 }, gear: ['filterMatten'], wall: { style: 'boulders', moss: 0.6, rock: 0.4 }, mix: { logs: 3, roots: 1, boulders: 1 }, bed: 'soil', clump: 4 },
   chinampa: { env: { filterKind: 'matten' }, gear: ['filterMatten'], wall: { style: 'blocks', relief: 0.25, moss: 0.5, rock: 0.5 }, mix: { logs: 0, roots: 3, boulders: 0 }, bed: 'soil', clump: 8 },
   matano: { wall: { style: 'strata', moss: 1.1, rock: 0.3 }, mix: { logs: 1, roots: 0, boulders: 3 }, rocks: 7, bed: 'gravel', clump: 4 },
   everglades: { wall: { style: 'crag', relief: 0.4, moss: 0.6 }, mix: { logs: 1, roots: 2, boulders: 0 }, bed: 'soil', clump: 5 },
@@ -476,7 +476,7 @@ const LOOK = {
   canopypool: { wall: { style: 'crag', moss: 0.9 }, mix: { logs: 2, roots: 2, boulders: 0 } },
   cascade: { env: { filterKind: 'canister' }, gear: ['filterCanister'] },
   stream: { env: { filterKind: 'canister' }, gear: ['filterCanister'] },
-  satoyama: { env: { filterKind: 'canister' }, gear: ['filterCanister'], wall: { style: 'boulders', moss: 0.65, rock: 0.4 }, mix: { logs: 2, roots: 1, boulders: 3 }, bed: 'soil', clump: 4 },
+  satoyama: { env: { filterKind: 'canister', drainage: 1 }, gear: ['filterCanister'], wall: { style: 'boulders', moss: 0.65, rock: 0.4 }, mix: { logs: 2, roots: 1, boulders: 3 }, bed: 'soil', clump: 4 },
   orinoco: { env: { filterKind: 'canister' }, gear: ['filterCanister'], wall: { style: 'strata', moss: 0.5, rock: 0.35 }, mix: { logs: 3, roots: 2, boulders: 1 }, bed: 'sand', ground: { gravelBand: 0.5 }, clump: 5 },
 };
 for (const [id, o] of Object.entries(LOOK)) { const P = PRESETS[id]; Object.assign(P, o, o.env ? { env: { ...(P.env ?? {}), ...o.env } } : {}, o.gear ? { gear: [...(P.gear ?? []), ...o.gear] } : {}); }

@@ -16,6 +16,7 @@
 // where animals.placement allows, and the tank's environment is tuned so what
 // lives there is comfortable.
 
+import { restSlope, REST_GRADE } from './facerise.js';
 import { REPOSE } from './support.js';
 import * as THREE from 'three/webgpu';
 import { FILTERS as FILTER_KINDS } from '../content/equipment.js';
@@ -407,7 +408,7 @@ class Gen {
     n = stockCount(sp, n, this.dims, W.water.volumeLitres());
     let made = 0;
     for (let k = 0; k < n; k++) {
-      const p = this.spot(test, 400);
+      const p = this.sitSpot(id, test);
       if (!p) continue;
       const pl = W.animals.placement(id, { point: p, surface: 'terrain' });
       if (!pl.pos) continue;
@@ -417,6 +418,21 @@ class Gen {
       if (a) { made++; o.k = (o.k ?? 0) + 1; }
     }
     return made;
+  }
+
+  // Where a set puts one: an animal that sits on the ground gets level ground, room from its own kind and stays out of the falling water
+  // (they stood upright on rock and in a heap on the fall's lip); asked less and less of a tank that has no such place.
+  sitSpot(id, test) {
+    const sp = SPECIES[id], T = this.T, W = this.W, h = (x, z) => T.heightAt(x, z);
+    if (!['newt', 'frog', 'toad', 'skink'].includes(sp.kind)) return this.spot(test, 400);
+    const kin = W.animals.by[id] ?? [], gap = 5 * (sp.size ?? 1) + 2, r = Math.max(1, Math.min(2.5, sp.size ?? 1));
+    const any = this.zones(this.info?.L ?? W.water.level).flat;       // (the zone it was meant for is full: any level land)
+    for (const [k, on] of [[1, test], [1, any], [0.5, test], [0.5, any], [0, test]]) {
+      const p = this.spot((x, y, z, s) => on(x, y, z, s) && (!k || (restSlope(h, x, z, r) < REST_GRADE * (1.7 - k)
+        && !W.water.nearestFall(V3(x, y, z), 5 * k) && !kin.some((o) => Math.hypot(o.pos.x - x, o.pos.z - z) < gap * k))), k ? 1500 : 400);
+      if (p) return p;
+    }
+    return null;
   }
 
   // A gecko (or anything that climbs) placed on the background.
@@ -709,7 +725,7 @@ BUILDERS.cascade = (g) => {
   // Materials: weathered rock on the faces, moss on the tops, pebbles by the water.
   g.paint((x, z, hh, up, m, sandy) => {
     const mossy = g.n(x, z, 0.16) * 0.8 + g.n(x, z, 0.5) * 0.3;
-    if (hh < L - 0.6) { m[MAT.sand] = 1; return; }
+    if (hh < L - 0.6) { bedPaint(g, x, z, up, m, MAT.sand); return; }
     const patch = smooth(0.35, 0.65, g.n(x * 1.3, hh * 0.8 + z, 0.21));
     if (up < 0.55) { m[MAT.stone] = 0.85 - 0.5 * patch; m[MAT.rock] = 0.15 + 0.5 * patch; return; }
     if (up < 0.82 && hh > L + 1.5) { m[MAT.rock] = 0.25 + 0.4 * patch; m[MAT.stone] = 0.75 - 0.4 * patch; if (mossy > 0.75) m[MAT.moss] = 0.55; return; }
@@ -823,13 +839,20 @@ function rockWall(g, { L = 0, style = 'crag', moss = 0.8, rock = 0.5, mossMin = 
 }
 
 // Ground materials from shape: sand under water, rock on steep faces, moss and soil on the rest.
+// A pool's floor. The bed lies only where it can rest (support.js REPOSE: sand holds 32 degrees); a steeper face is the rock it is piled
+// against. Sand is never one even sheet (27 Dec 2026): moving water sorts it, coarse grains in drifts and at the foot of the slopes.
+function bedPaint(g, x, z, up, m, bed) {
+  const rests = Math.cos(Math.atan(REPOSE[bed][0])), wob = g.n(x, z, 0.16) * 0.04;
+  const bare = smooth(rests, rests - 0.12, up + wob), lies = 1 - bare;
+  const coarse = bed === MAT.sand ? Math.min(0.9, smooth(0.54, 0.7, g.n(x + 31, z * 1.6, 0.09) * 0.75 + g.n(x, z, 0.4) * 0.25 + (1 - up) * 0.35)) : 0;
+  m[bed] = lies * (1 - coarse); m[MAT.gravel] += lies * coarse; m[MAT.rock] = bare * 0.6; m[MAT.stone] = bare * 0.4;
+}
+
 function groundPaint(g, L, { moss = 0.45, gravelBand = 1.2, rockUp = 0.82, stoneUp = 0.55, sand = null, bed = MAT.sand } = {}) {   // bed: the material under water (a recipe's `bed`: sand, soil = mud, gravel)
-  const rests = Math.cos(Math.atan(REPOSE[bed][0]));
   g.paint((x, z, hh, up, m, sandy) => {
     const mo = g.n(x, z, 0.16) * 0.8 + g.n(x, z, 0.5) * 0.3;
     if (hh < L - 0.6 && (!sand || sand(x, z, hh))) {
-      // The bed lies only where it can rest (support.js REPOSE: sand holds 32 degrees); a steeper face is the rock it is piled against.
-      const bare = smooth(rests, rests - 0.12, up + mo * 0.05); m[bed] = 1 - bare; m[MAT.rock] = bare * 0.6; m[MAT.stone] = bare * 0.4; return;
+      bedPaint(g, x, z, up, m, bed); return;
     }
     if (up < stoneUp) { m[MAT.stone] = 0.35; m[MAT.rock] = 0.65; return; }
     if (up < rockUp && hh > L + 1.5) { m[MAT.rock] = 0.75; m[MAT.stone] = 0.25; if (mo > 0.75) m[MAT.moss] = 0.55; return; }
@@ -1093,7 +1116,7 @@ BUILDERS.jar = (g) => {
   g.wallScatter('pothos', 3, (x, y) => y > L + 5, { gap: 8 });
   g.animal('isopod', 10, Z.land);
   g.animal('springtail', 50, Z.land);
-  g.env({ setpoint: 22, drainage: 0.05, mediaBio: 0.4, lampPower: 1.0, fan: 0, filter: false, rockMoss: 0.8, nitrate: 1, detritus: 12, algae: 0.02 }, []);   // a sealed jar runs no filter
+  g.env({ setpoint: 22, drainage: 0.6, mediaBio: 0.4, lampPower: 1.0, fan: 0, filter: false, rockMoss: 0.8, nitrate: 1, detritus: 12, algae: 0.02 }, []);   // a sealed jar runs no filter
 };
 
 // ===== karst ================================================================

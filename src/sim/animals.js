@@ -30,7 +30,7 @@ import { CLIMB as STEP_LIMIT, SURFACE_WALKERS, MAX_LAYERS, limitRise, notABank }
 import { abortGoal, offerGoal, banned, CLOCK } from './goals.js';
 import { spaceProfile, bubble, press, needStep, AFTER_MOVE, EVERY as SPACE_EVERY } from './space.js';
 import { REFUGE, refugeScore } from './refuge.js';
-import { faceRise, isCliff } from './facerise.js';
+import { faceRise, isCliff, restSlope, REST_GRADE } from './facerise.js';
 import { easePush } from './glassease.js';
 import { axisGap, pushMag, softStep, capLen, SCHOOL_MARGIN } from './schoolsep.js';
 import { THREAT, MOVERS, threatScore, sizeFactor, escapeScore } from './threat.js';
@@ -1947,6 +1947,12 @@ export class Animals {
       a.stranded = true;
       a.pos.y = floor + 0.3;
       a.pitch = Math.PI / 2 * Math.sin(this.t * 12 + a.phase) * 0.3;
+      // It flops, and water close by is where its flopping takes it (27 Dec 2026: a stone settled under two fish and they lay on it for good).
+      if (this.t >= (a.flopT ?? 0)) { a.flopT = this.t + 0.5; a.flop = this.crabFind(a.pos.x, a.pos.z, 14, (px, pz, d) => d >= 2.5); }
+      if (a.flop) {
+        const dx = a.flop.x - a.pos.x, dz = a.flop.z - a.pos.z, d = Math.hypot(dx, dz) || 1, st = Math.min(d, 9 * Math.max(0, Math.sin(this.t * 12 + a.phase)) * dt);
+        a.pos.x += (dx / d) * st; a.pos.z += (dz / d) * st; a.yaw = Math.atan2(dx, dz);
+      }
       return;
     }
     a.stranded = false;
@@ -5782,6 +5788,7 @@ export class Animals {
       if (a.offerGoal(g2 && g2 !== own && !g2.wall && (g2.field || this.isValidGoal(a, g2.x, g2.z)) ? g2 : null, 'flight')) { it.goal = m.goal; it.speed = Math.max(it.speed ?? 0, P.dash ?? P.walk); it.swim = false; }
       if (!m.goal && !gecko) { it.goal = null; it.speed = 0; it.swim = false; }
     }
+    if (sp.kind === 'newt' && !wall && depth <= 0.3) this.levelOut(a, sp, P, it, dt);
     // Not getting anywhere (a goal it cannot walk or swim to): give it up and pause, rather than tread on the spot.
     if (it.goal && it.speed > 0.1 && (a.hmoved ?? 1) < 0.004 * Math.max(1, dt * 60)) a.hStuck = (a.hStuck ?? 0) + dt;
     else a.hStuck = 0;
@@ -5990,6 +5997,24 @@ export class Animals {
   }
 
   // Where a shelter is and how good: { x, z, y, wall } in world coordinates (a wall home has y, a ground home has z).
+  // A newt or salamander does not settle on a steep face (27 Dec 2026: they hung upright on the rock, resting on 66 degrees). It may cross one;
+  // where its mind would pause there it walks on, to the nearest ground its body lies level on. No such ground near, or no way: it stays.
+  levelOut(a, sp, P, it, dt) {
+    const T = this.world.terrain, h = (x, z) => T.heightAt(x, z), { x, z } = a.pos;
+    if (it.goal || it.mode === 'flee' || it.mode === 'court' || it.mode === 'larviposit' || a.lab?.drive) { if (it.goal) a.hLevel = null; return; }
+    if (a.hLevel && (Math.hypot(a.hLevel.x - x, a.hLevel.z - z) < 1 || (a.hLevel.t -= dt) < 0)) { a.hLevel = null; a.hLevelT = this.t + 4; }
+    if (!a.hLevel && this.t >= (a.hLevelT ?? 0)) {
+      a.hLevelT = this.t + 2 + rand();
+      if (restSlope(h, x, z) > REST_GRADE) {
+        out: for (let r = 2; r <= 18; r += 2) for (let k = 0, s = rand() * 6.28; k < 12; k++) {
+          const px = x + Math.cos(s + k * 0.5236) * r, pz = z + Math.sin(s + k * 0.5236) * r;
+          if (restSlope(h, px, pz) < REST_GRADE * 0.75 && this.okFor('land', px, pz) && this.isValidGoal(a, px, pz) && !this.cliffAt(px, pz, a)) { a.hLevel = { x: px, z: pz, t: 14 }; break out; }
+        }
+      }
+    }
+    if (a.hLevel) { it.goal = this.steerGoal(a, sp, { x: a.hLevel.x, z: a.hLevel.z }, dt); it.speed = P.walk; it.calm = 0; it.swim = false; }
+  }
+
   herpHomeScore(a, sp, P, h) {
     const W = this.world, T = W.terrain, C = W.climate;
     if (!h.wall && !this.isValidGoal(a, h.x, h.z)) return 0;              // (a home is a goal: the contract's)
@@ -6008,6 +6033,7 @@ export class Animals {
     const d = this.waterTop(h.x, h.z) - T.heightAt(h.x, h.z);
     if (sp.kind === 'newt' && (a.sp === 'firesal' || a.hm?.onLand)) {             // (a newt in its land life hides on land too)
       if (!this.okFor('land', h.x, h.z)) return 0;
+      if (restSlope((x, z) => T.heightAt(x, z), h.x, h.z) > REST_GRADE) return 0;     // (it could not lie there: levelOut)
       if (this.badHomes?.some((b) => b.until > (W.env.minute ?? 0) && Math.hypot(b.x - h.x, b.z - h.z) < 3)) return 0;
       const g = T.heightAt(h.x, h.z);
       return hideScore({ cover: this.herpCover(h.x, h.z), light: C.lightAt(h.x, h.z), rh: C.humidityAt(h.x, g + 1, h.z), rhIdeal: P.rhIdeal, temp: C.tempAt(h.x, g + 1, h.z), tIdeal: P.tIdeal, dist: Math.hypot(h.x - a.pos.x, h.z - a.pos.z) });
@@ -6050,9 +6076,11 @@ export class Animals {
       const x = a.pos.x + Math.sin(t) * r, z = a.pos.z + Math.cos(t) * r;
       if (!this.okFor(gecko || land ? 'land' : 'water', x, z) || !this.isValidGoal(a, x, z)) continue;
       const g = T.heightAt(x, z);
+      // (how much steeper than it would lie on the end of the way, or its middle, is: it goes round a face when there is other ground)
+      const h = (px, pz) => T.heightAt(px, pz), steep = land && !gecko ? Math.max(0, restSlope(h, x, z) - REST_GRADE, restSlope(h, (x + a.pos.x) / 2, (z + a.pos.z) / 2) - REST_GRADE) : 0;
       let food = 0;
       if (a.hunger > 0.3) for (const pid of sp.eats) { const p = this.by[pid]?.[0]; if (p && Math.hypot(p.pos.x - x, p.pos.z - z) < 8) food = 1; }
-      out.push({ x, z, damp: T.field.matAt(x, z, MAT.moss) + (W.nearWater(V(x, g, z), 5) ? 0.6 : 0), near: W.nearWater(V(x, g, z), 6) ? 1 : 0, cover: gecko || land ? this.herpCover(x, z) : this.herpWaterCover(x, z), food, wall: false });
+      out.push({ x, z, steep, damp: T.field.matAt(x, z, MAT.moss) + (W.nearWater(V(x, g, z), 5) ? 0.6 : 0), near: W.nearWater(V(x, g, z), 6) ? 1 : 0, cover: gecko || land ? this.herpCover(x, z) : this.herpWaterCover(x, z), food, wall: false });
     }
     return out;
   }
